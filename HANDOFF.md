@@ -22,7 +22,10 @@
     3. `parseFmp4InitSegment()`（`:858-952`）仅解析音频 box（`enca`/`mp4a`/`alac`/`ec-3`/`ac-3`），遇到视频 init segment 即报 `fmp4_init_parse_failed`，且 `:1219` 将其归为会话级致命错误，触发 `tryFallbackFairPlayToWidevine()`（`MusicBridge.mm:1571-1575`）污染整个 `Music.app` 会话；
     4. **视频画面本身尚未实现**：`MusicBridge` 仅含纯音频 `AVSampleBufferAudioRenderer` 与 `kKdFlagsAudioSampleAes = 1u`（尚未验证 `libCoreLSKD.so` 是否支持视频解密 flags）；若放行给原生 `AVPlayer` 则因缺 Apple SEP 命中 `-42966`（与 `TV.app` 同因）。
   - **查重**：查过 `UniXNU/LLM-Docs` `upstream/main`、`CrossDarwin` 及 `gh search prs/issues --owner UniXNU`（`protectionBits`、`ExternalProtection`、`music video`、`KDDecrypt`），没有现成视频修复。
-  - **后续待选**：① 推送并开 `ShengDp` `dpWorker` 重试 PR（同步 `LLM-Docs`）；② 低风险修复 `MusicFairPlayController.mm`（`selectBestM3u8Variant` 优先/限定 `isAudioMedia` 且排除视频编解码，`fmp4_init_parse_failed` 不触发整会话回退 Widevine，保留音频轨播放与会话不被污染）；③ 如需真正显示 MV 画面，单独立项验证 `libCoreLSKD.so` 视频解密与 `AVSampleBufferDisplayLayer` 集成。
+  - **低风险修复已提交本地（`UniXNU/main` @ `855b48e624f1909ee0c846c383ca96818b0fa8f6`，未推送，`Not run on hardware`）**：
+    - `MusicFairPlayController.hpp` / `MusicFairPlayController.mm`：`M3u8Variant` 新增 `isVideoStream`，在 `#EXT-X-STREAM-INF:` 解析 `RESOLUTION=` 与视频编解码前缀（`avc1`/`avc3`/`hvc1`/`hev1`/`dvh1`/`dvhe`/`vp09`/`av01`/`mp4v`）；`selectBestM3u8Variant()` 直接跳过 `isVideoStream` 变体（优先选中 `#EXT-X-MEDIA:TYPE=AUDIO`，无纯音频变体时返回 `-1`）；`isFairPlayFallbackWorthyError()` 移除单曲容器/格式错误（`m3u8_no_playable_variant`、`fmp4_init_parse_failed`、`audio_format_desc_failed:`），避免单首 MV 或不支持格式污染整个 `Music.app` 会话切回 Widevine EME。
+    - `tests/macos/test_music_bridge.py`：新增 MV master playlist（含 Atmos + stereo `AUDIO` + `1080p`/`HEVC` 视频流）、纯视频 playlist 返回 `-1` 与 3 类错误不触发会话回退回归测试；`python3 UniXNU/tests/macos/test_music_bridge.py`（含 arm64e dylib 编译签名与端到端行为测试）：**`Ran 7 tests in 55.591s — OK`**。
+    - 待办：如需上机验证须重编用户态 `MusicBridge` / `gpuaddon`（并另行决定是否基于 `upstream/main` 单独开 PR，勿混入 `#399`）；MV **画面**播放（`libCoreLSKD.so` 视频解密 + `AVSampleBufferDisplayLayer`）仍为独立大项。
 
 - **实机 A/B 根因闭环（`sleep-bt-dp-12g-20261220`，16 KiB CPU / 4 KiB GPU，3 份 `kern.unixnu_prev_log` 均为 `msg_mode=1` 无 panic 硬复位）**：
   - `untagged-13502005`（Boot 1）：Idle Sleep `ON_STATE->ON_STATE (f->9)` DarkWake 触发全套 quiesce（Wi-Fi 进 M3、`DISP_CC` 门控），随后 `ON_STATE->SLEEP_STATE (9->0)` 在 `1810.636` 截断复位。
