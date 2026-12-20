@@ -2,6 +2,36 @@
 
 更新于：2026-12-20
 
+### 0-sync-and-wsl-ci-20261220. 同步远端主线进度 + `ssh wsl` 自建 Docker CI 服务器落地并通过 Run #3（7/7 PASSED）
+
+- **本地开发树同步（全部未 push；9 个本地策略文件 SHA-256 9/9 校验 `OK`）**：
+  - `UniXNU` `main`：`0eafd57d5833`（已 rebase 至 `upstream/main 2d8ccca9` 含 `#398/#403/#404`，保留 `bfba7d49` Music 视频低风险修复与本地子模块钉住；回滚分支 `backup/pre-sync-20261220`）。**同步完成后实时 fetch 发现上游刚合入 `UniXNU#399`（`upstream/main` → `c452a4fa`，含 `55331475` 审校修复），待下次重放时丢弃重复提交**。
+  - `UniXNU-sheng` `main`：`6b205d8a0a09`（已 rebase 至 `upstream/main bdf1634` 含 `#221/#222/#224/#230/#232–#235/#237–#241`，重放 8 个本地功能提交并恢复 `uiDeadlineBoost` 与 `AppPredictionClient`；回滚分支 `backup/pre-sync-20261220`）。
+  - `UniXNU-sm8550-common` `main`：`507be685956d`；`uefi-sheng` `sheng`：`a4486991a00e`；`LLM-Docs` `main`：`90f1a318c1b2`。
+  - `NativeMetal` `local/latest-upstream-20261219`：`caf82f5bcbc3`（**未自动 rebase**：`upstream/main` 已推进至 `cb6ca42`，合入 `#84` `3a92bd1` 与 `#85` `cb6ca42` `NM_A740_UBWC_UNCOMPRESSED_BYTE=0x1F`，留待独立 GPU 验证波次合并）。
+  - 注意：`scripts/policies/macos-27.3-26C5035r/` 下 9 个本地策略文件已按 `SHA256SUMS.txt` 逐一校验 `OK`。硬件状态：`Not run on hardware`。
+- **`ssh wsl` 自建 Docker CI 服务器（`scripts/wsl-ci/`，已部署并常驻运行）**：
+  - 组件：`scripts/wsl-ci/ci_server.py`（Python 标准库 HTTP + SQLite WAL + Docker runner + 深色 Dashboard，已加 HTML `esc()` 转义）、`scripts/wsl-ci/wsl-ci.sh`（公网仓库直连 GitHub 克隆 + 增量小包叠加，含 `UniXNU/drivers/Adreno740 @ 0bd6c5e45288`，零私密/策略上传）、`scripts/wsl-ci/unixnu-ci.service`（`systemd --user`，`enabled` + `active` + `Linger=yes`）、`scripts/wsl-ci/docker/Dockerfile.base`、`scripts/wsl-ci/docker/Dockerfile.xnu`。
+  - 服务地址：仅绑回环 `http://127.0.0.1:18765`（本机查看用 `ssh -L 18765:127.0.0.1:18765 wsl`）。`/api/health` 确认 `base: true`、`xnu: true`、`repos_count: 7`。
+  - Docker 镜像（`python:3.11-slim` Debian Trixie，标签保留 `:24.04` 兼容）：
+    - `unixnu-ci-base:24.04`（`b99dbe141dcb`）：GCC 14.2.0、Clang 19.1.7、`libclang-rt-19-dev:amd64 1:19.1.7-3+b1`（`libclang_rt.asan-x86_64.a`）、rustc/cargo 1.100.1（USTC 源离线跑 `NativeMetal`）。
+    - `unixnu-ci-xnu:24.04`（`0b06296b1461`）：集成 `Allenwdk/xnu-linux-toolchain` 至 `/opt/xnu-linux`（`ld64-957.1`、`mig`/`migcom`、`iig`、`lzfse`、`linux-iokit-vtable-compare.patch`，零 Apple SDK；未将 `cctools/bin` 放入全局 `PATH` 以免遮蔽 GNU `as`）。
+  - **Run #3 验证结果（`all`，`status=passed`，`34.33s`）**：
+    - `hygiene` `rc=0`（`0.96s`）：`PASS: hygiene and secrets gate clean`
+    - `unixnu-core-host` `rc=0`（`1.1s`）：macOS 27.3 `82` + arm64e `90` patch series `missing=0`
+    - `gopframebuffer-host` `rc=0`（`2.66s`）：`pass=4 fail=0`（补齐 `libclang-rt-19-dev` 后 `check-color-matrix.py` 亦直接 `PASS`）
+    - `uefi-sheng-host` `rc=0`（`1.41s`）：`8/12/16 GiB` 内存图单测 `PASS`（`12g_count=93/128`）
+    - `unixnu-sheng-host` `rc=0`（`25.21s`）：**`pass=17 fail=0 skip=0`**（`check-gpu-power-host.py` 依赖的 `Adreno740` 已同步；`check-adsp-host.py` 4197 checks、`check-battery-host.py` 16073+25、`check-wn8030-host.py` 2857、`check-boot-watchdog-policy.py`、`check-log-formats.py` 156 均通过）
+    - `nativemetal-rust` `rc=0`（`2.11s`）：`verify_schemas.py` + `cargo test --workspace --offline` `PASS`
+    - `xnu-toolchain-smoke` `rc=0`（`0.81s`）：`ld64-957.1`/`mig`/`iig` 与补丁核验通过
+  - **持久化与页面核验**：`GET /` 返回 `HTTP 200 7116B`（注：`BaseHTTPRequestHandler` 未实现 `do_HEAD`，`HEAD /` 为 `501`）；执行 `systemctl --user restart unixnu-ci.service` 后仍保持 `enabled` / `active` / `Linger=yes` 且 SQLite 完整保留 `PERSISTED_RUN 3 passed 34.33 7`。
+  - **边界与已知项**：
+    - `unixnu-sheng-host` 内使用临时容器 `/tmp/clangwrap`（`cc/c++ -> clang/clang++`）、`ASAN_OPTIONS=detect_leaks=0`（匹配 macOS Xcode Clang；Linux LSan 会报 `ThermalLevel.cpp:315` mock `IOPlatform` attach 处 8 字节泄漏），以及仅用于 `check-boot-watchdog-policy.py` 的 `/tmp/darwincompat` 最小类型垫片（未改动上游源码）。
+    - `unixnu-sheng-porting-record` 作为独立 PR 门禁保留在套件列表（当前开发 `main` 尚有 `package/AdspProbe.cpp` 未更新 `porting.toml`）。
+    - `Allenwdk/xnu-linux-toolchain` 仅用于 Linux XNU 交叉工具链准备，`.iig.cpp` DriverKit RPC `_Invoke/_Dispatch` 仍为桩；ObjC/Metal/`MusicBridge`/`codesign` 仍须在 macOS 运行。
+    - `check-wn8030-host.py` 内固件子项按预期跳过（未上传厂商固件）。
+- **待用户确认的后续可选操作**：① 是否推送 `UniXNU-sheng-pr-dpworker-wait-awake`（`9879d02` + `826b27f`）并开 PR；② 基于 `UniXNU upstream/main c452a4fa`（已含 `#399`）做下一轮 rebase；③ 独立验证波次将 `NativeMetal` 与 `#83` 迁移到 `cb6ca42`（含 `#84/#85`）；④ 决定是否清理 9 个公开 fork 上的 `codex/hw-verified-sleep-disp3-12g-20261220` 与刷新 `LLM-Docs#13` 正文。
+
 ### 0-disp-standby3-lid-reset-20261220. 实机根治 `disp-standby=3` 合盖进引导（`GopFramebuffer#20` 与 `LLM-Docs#13` 已补实机闭环数据；`ShengDp` 重试 PR 已就绪待推送；Music 视频根因已定位）
 
 - **用户实机验证 + 只读 SSH 全量遥测核验（2026-12-20，`sleep-disp3-fix-12g-20261220`）**：
