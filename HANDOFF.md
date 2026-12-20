@@ -2,6 +2,28 @@
 
 更新于：2026-12-20
 
+### 0-sync-pm-20261220. 二次追齐上游（`UniXNU#399` 已合入、`UniXNU-sheng #231/#242–#245`）+ WSL CI Run #7（7/7 PASSED）
+
+- **同步前备份分支**：`UniXNU` `backup/pre-sync2-20261220` → `0eafd57d5833`；`UniXNU-sheng` `backup/pre-sync2-20261220` → `6b205d8a0a09`。9 个本地根卷策略文件已按 `SHA256SUMS.txt` 校验 **9/9 `OK`**。
+- **各仓库当前状态（全部未 push，`Not run on hardware`）**：
+  - `UniXNU` `main`：`5acb9a66eb2f`（已基于 `upstream/main f6d2ecbb5efb` 含 **`#399` `c452a4fa` + `55331475` 审校修复 + `f6d2ecbb` device records** 重放 13 个提交；冲突消解时 `macos-materialize-library-apple.patch` 取上游版本；并追加 `5acb9a66` 删除重放引入的重复 `cshash-timebase-fixup-revalidation.patch` 行，子模块全部对齐，`bc251ae1` 保留 MV HLS 过滤与单曲错误隔离）。
+  - `UniXNU-sheng` `main`：`a83755c4f543`（已无冲突 rebase 至 `upstream/main 61b159b3cd7c` 含 `#231` QSH ALS、`#242` MiPPS 充电/ICL/UCSI、`#243` CoreAudio 1 ms 低延迟、`#244` 背光曲线、`#245` AV1/VP9；子模块 `QcomDwc3` 快进至 `7c13943`、`QcomIris` 快进至 `023b83f`，`Ath12kWifi` 留 `ae131dd5`、`ShengUfs` 留 `6b58f0bb`）。
+  - `UniXNU-sm8550-common` `main`：`507be685956d`（`0/0`）；`uefi-sheng` `sheng`：`a4486991a00e`（ahead 3, behind 0）；`LLM-Docs` `main`：`90f1a318c1b2`（`0/0`）。
+  - `NativeMetal` `local/latest-upstream-20261219`：`caf82f5bcbc3`（**仍未自动 rebase**：`upstream/main` 在 `cb6ca42`，合入 `#84` `3a92bd1` 与 `#85` `cb6ca42`，共 5002+/1152- 行，须独立 GPU 迁移与验证波次处理）。
+- **验证结果**：
+  - Mac 主机（`UniXNU`）：`python3 UniXNU/tests/macos/test_music_bridge.py` → **`Ran 9 tests in 74.356s — OK`**。
+  - Mac 主机（`UniXNU-sheng` `#231/#242–#244` 关联套件）：`check-qsh-als-host.py`（123）、`check-backlight-curve-host.py`（394204 + 129809×2）、`check-power-policy-host.py`（8441 + 44）、`check-charger-auth-host.py`、`check-audio-lifecycle-host.py`（26635）全部 **PASS**。
+  - **WSL Docker CI Run #7（`sync-20261220-pm`，`all`，`status=passed`，`35.66s`）**：
+    - `hygiene` `rc=0 (0.81s)`
+    - `unixnu-core-host` `rc=0 (1.01s)`（macOS 27.3 `81` + arm64e `90` series entries，`missing=0`）
+    - `gopframebuffer-host` `rc=0 (2.4s)`
+    - `uefi-sheng-host` `rc=0 (1.34s)`
+    - `unixnu-sheng-host` `rc=0 (27.26s)`（**`pass=17 fail=0 skip=0`**，`battery manager` 升至 `16671` checks）
+    - `nativemetal-rust` `rc=0 (2.05s)`
+    - `xnu-toolchain-smoke` `rc=0 (0.76s)`
+- **当前我们名下 open PR（仅剩 3 个）**：`GopFramebuffer#20`、`NativeMetal#83`、`LLM-Docs#13`（`UniXNU#399` 已合入）。
+- **后续建议**：① 独立 GPU 迁移波次处理 `NativeMetal`（`caf82f5` → `cb6ca42` 含 `#84/#85` 与 `#83` rebase）；② `UniXNU-sheng-pr-dpworker-wait-awake` 现已落后 `upstream/main 61b159b`，提 PR 前需先 rebase 并重跑 `./scripts/pr-ci-gate.sh`；③ 刷新 `LLM-Docs#13` 正文并决定是否清理 9 个 fork 上的 `codex/hw-verified-sleep-disp3-12g-20261220`。
+
 ### 0-dev-workflow-local-ci-20261220. 规范开发工作流与提 PR 前强制本地 CI 门禁
 
 - **新增规范与规则同步**：
