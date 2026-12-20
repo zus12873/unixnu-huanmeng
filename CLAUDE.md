@@ -17,6 +17,7 @@
 - 说明照上游的写法，用英文：`type(scope): subject`，前缀 `feat` / `fix` / `docs` / `build` / `chore`。说明写改了什么，一个提交一件事。
 - 逐个列出要提交的文件，不用 `git add .` / `-A`；不 `--amend`；不 force push。
 - 推送、开 PR、在 PR 或 issue 里留言，都先问用户。归档里的规则允许过把验证通过的主题分支直接推到 fork，那是在旧仓库里给的许可，在这里没有重新确认过，不沿用。
+- **所有 PR 必须先通过本地 CI 门禁再推送 / 提 PR（硬规则）**：完整流程见 [`docs/workflow.md`](docs/workflow.md)。在独立 PR 工作树提交完毕后，先运行 `./scripts/pr-ci-gate.sh <仓库> <PR工作树> --fetch` 并确认退出码为 `0`（依次验证工作区干净、`diff --check`、私密/策略文件、零 AI 署名、设备仓 `porting-record`、关联 macOS 单测及 `ssh wsl` Docker CI 套件，跑完自动还原 WSL 仓库至本地主开发树）。未通过门禁不得申请推送或开 PR；若 `ssh wsl` 不可达，停下来告知用户，不得私自跳过。
 - **GPU 相关 PR 必须同步进度到 `UniXNU/LLM-Docs`**：凡为 UniXNU 提交 GPU 相关 PR（含 `NativeMetal`、`AdrenoMetal`、`Adreno740`、`GopFramebuffer` 及 GPU 相关 `UniXNU`/`UniXNU-sheng` 改动），务必同步向 [`UniXNU/LLM-Docs`](https://github.com/UniXNU/LLM-Docs)（本地检出 `LLM-Docs/`）提 PR 补充进度与文档，避免其他人重复造轮子、方便后续其他模型接力开发；具体文档规范待上游补充后同步遵守（向 `LLM-Docs` 推送与开 PR 同样须先问用户）。
 - **设备仓 PR 推送前必须通过 `porting-record` 检查**：向带 `porting.toml` 的设备仓（如 `UniXNU-sheng`）提 PR 前，必须先在本地运行 `python3 UniXNU/scripts/porting-record.py check --device <PR工作树> --base upstream/main` 并确认退出码为 `0`。凡改动文件命中 `porting.toml` 中任何 `area.paths`，须同步更新对应区域的 `findings` 或 `[[area.evidence]]`；其中 `kind = "host"` / `"device"`（或带 `command`）的证据条目**必须包含 40 位小写十六进制 commit SHA 的 `revision` 字段**（在代码提交完成后另起一个 `docs(porting):` 追加提交填入该代码提交的 SHA，不做 `--amend`）。推送并开 PR 后用 `gh pr checks` 复核仓库 CI 状态。
 

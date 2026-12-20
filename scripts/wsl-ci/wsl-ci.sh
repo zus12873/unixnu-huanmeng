@@ -19,8 +19,63 @@ REPOS=(
   "LLM-Docs|LLM-Docs|https://github.com/UniXNU/LLM-Docs.git|upstream/main|main"
 )
 
+REF_LABEL="local-sync"
+OVERRIDE_SPECS=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --override)
+      [ $# -ge 2 ] || { echo "error: --override requires <repo>=<path>" >&2; exit 2; }
+      OVERRIDE_SPECS="${OVERRIDE_SPECS}${2}"$'\n'
+      shift 2
+      ;;
+    --ref)
+      [ $# -ge 2 ] || { echo "error: --ref requires <label>" >&2; exit 2; }
+      REF_LABEL="$2"
+      shift 2
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "error: unknown flag: $1" >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
 cmd="${1:-sync-and-run}"
 suite="${2:-all}"
+
+lookup_override() {
+  local want="$1" line key val
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    if [ "$key" = "$want" ]; then
+      printf '%s\n' "$val"
+      return 0
+    fi
+  done <<< "$OVERRIDE_SPECS"
+  return 1
+}
+
+resolve_upstream_ref() {
+  local repo_dir="$1" preferred="$2" cand
+  for cand in "$preferred" upstream/main upstream/sheng origin/main origin/sheng; do
+    [ -z "$cand" ] && continue
+    if git -C "$repo_dir" rev-parse --verify "$cand" >/dev/null 2>&1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
 
 sync_server() {
   echo "== Syncing CI server code to $HOST:~/ci-server/ =="
@@ -67,18 +122,30 @@ sync_repos() {
   uploaded=0
   for entry in "${REPOS[@]}"; do
     IFS='|' read -r name rel _url up_ref branch <<<"$entry"
-    src="$WS_ROOT/$rel"
+    if override_path="$(lookup_override "$name")"; then
+      case "$override_path" in
+        /*) src="$override_path" ;;
+        *) src="$WS_ROOT/$override_path" ;;
+      esac
+      echo "  [override] $name -> $src"
+    else
+      src="$WS_ROOT/$rel"
+    fi
     if [ ! -d "$src/.git" ] && [ ! -f "$src/.git" ]; then
       echo "  SKIP $name (missing $src)"
       continue
     fi
-    ahead="$(git -C "$src" rev-list --count "$up_ref..HEAD" 2>/dev/null || echo 0)"
+    if ! resolved_ref="$(resolve_upstream_ref "$src" "$up_ref")"; then
+      echo "  FAIL $name: cannot resolve upstream ref ($up_ref) in $src" >&2
+      exit 1
+    fi
+    ahead="$(git -C "$src" rev-list --count "$resolved_ref..HEAD" 2>/dev/null || echo 0)"
     if [ "$ahead" -eq 0 ]; then
-      echo "  $name: clean (0 ahead of $up_ref), will checkout upstream/$branch"
+      echo "  $name: clean (0 ahead of $resolved_ref), will checkout upstream/$branch"
       continue
     fi
     # Check prerequisite commit exists on WSL; if shallow clone lacks it, deepen in step 3.
-    base_sha="$(git -C "$src" merge-base "$up_ref" HEAD)"
+    base_sha="$(git -C "$src" merge-base "$resolved_ref" HEAD)"
     bundle="$TMP_DIR/$name.bundle"
     git -C "$src" bundle create "$bundle" "$base_sha..HEAD" >/dev/null 2>&1
     printf '%s\n' "$base_sha" > "$TMP_DIR/$name.base"
@@ -140,9 +207,10 @@ sync_repos() {
 }
 
 trigger_and_wait() {
-  local want_suite="$1"
-  echo "== Triggering CI suite '$want_suite' on $HOST =="
-  run_id="$(ssh "$HOST" "curl -sf -X POST http://127.0.0.1:$PORT/api/trigger -H 'Content-Type: application/json' -d '{\"suite\":\"$want_suite\",\"ref_label\":\"local-sync\",\"trigger_src\":\"cli\"}' | python3 -c 'import sys,json; print(json.load(sys.stdin)[\"run_id\"])'")"
+  local want_suite="$1" payload
+  echo "== Triggering CI suite '$want_suite' on $HOST (ref=$REF_LABEL) =="
+  payload="$(python3 -c 'import json,sys; print(json.dumps({"suite": sys.argv[1], "ref_label": sys.argv[2], "trigger_src": "cli"}))' "$want_suite" "$REF_LABEL")"
+  run_id="$(printf '%s' "$payload" | ssh "$HOST" "curl -sf -X POST http://127.0.0.1:$PORT/api/trigger -H 'Content-Type: application/json' --data-binary @- | python3 -c 'import sys,json; print(json.load(sys.stdin)[\"run_id\"])'")"
   echo "  run_id=$run_id"
   while true; do
     out="$(ssh "$HOST" "curl -sf http://127.0.0.1:$PORT/api/runs/$run_id")"
