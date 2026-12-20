@@ -1,6 +1,37 @@
 # Handoff：小米平板 6S Pro（sheng）上的 macOS 27.3
 
-更新于：2026-12-20
+更新于：2026-12-21
+
+### 0-build-fulltest-12g-20261221. 完整版 12 GiB RELEASE（Mode B Dolby DAP + 6/6 CoreFP `.so` + `oc-like` + Open PR 合集，`Not run on hardware`）
+
+- **回答并补齐的问题**：
+  - Mode B Dolby DAP（`/Volumes/UniXNUBuild/stock-audio-sheng/manifest.json`，SHA-256 `21bd3e10...`）此前已提取且 `298783a` 在主线内，本次构建显式传入 `SHENG_STOCK_AUDIO_MANIFEST` 恢复 `_native_stock_audio.available == 1`；
+  - 同步传入 `UNIXNU_COREFP_LOCAL_DIR=UniXNU/.cache/corefp` 恢复 6/6 CoreFP `.so`；
+  - 启用 `UNIXNU_BOOT_MENU_THEME=oc-like`（OpenCore 风格图形启动选择界面）；
+  - 说明差异：`bright_save=3`（本地 burst filter 默认，允许单窗口 `<500 pm` 尖峰不抖动；上游 `#249` 默认 `0`）；`DarwinBoot` 保留本地 `d4caa2cf`（在上游 `28bf7ae` 自动适配基础上保留 12 GiB floor）。
+- **已合入 Open PR（均先打 `backup/pre-fulltest-20261221`；未推送任何远端；跳过已合入重复的 `NativeMetal#89` 及冲突/已被覆盖的 `UniXNU-sheng#254`）**：
+  - `UniXNU` `main`：`538df361`（`#409` `e44d606e` + **`#405`** `-fmacro-prefix-map`）；
+  - `uefi-sheng` `sheng`：`6d4f8807`（**`#13`** `KailuaPkg` SM8550-AB/AC 型号字符串修正；`FW_12G_FILES=24 FW_8G_HITS=0`）；
+  - `UniXNU-sheng` `main`：`4d98ed6`（**`#260`** `7985660` 睡态应答 BT power_request、**`#261`** `1179bd0` 802.1X 接管、**`#262`** `c55e411` `kern.unixnu_awdl_dp_mode` + `4d98ed6` 使 `build-wifi-userspace.py` 尊重 `ATH12K_WIFI_DIR`）；
+  - `Ath12kWifi` `local/fulltest-20261221`（`/Volumes/UniXNUBuild/fulltest-deps-20261221/Ath12kWifi`，基于用户实测 AirDrop 正常的 `b5c542a`）：`7c900a7`（**`#24`** 802.1X + **`#25`** AWDL ROC pre-launch/HWDP/RX 修复）；
+  - `QcomIris` `local/fulltest-20261221`（`/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomIris`，基于 `d037ff9`）：`3a17f47`（**`#4`** AV1 线性去 UBWC stride / TD 顺序 / macOS IOSurface 释放）。
+- **验证结果**：
+  - 主机单测：`check-stock-build-host.py`、`check-audio-stock-host.py`（321 + 59559）、`check-audio-lifecycle-host.py`（26635）、`check-bluetooth-sleep-policy-host.py`（29×2）、`check-log-formats.py`（156）、`Ath12kWifi`（`test-awdl-proto.py` 1152、`test-p2p-awdl.py`、`test-mainline-runtime.py` 3849/3849）、`QcomIris/tools/check.sh`（全套含 `session` 86 cmd 与 AV1/UBWC 回归）全部 **PASS**。
+  - **WSL Docker CI**：`RUN #17 hygiene` `0.75s`、`RUN #18 unixnu-core-host` `1.05s`、`RUN #19 uefi-sheng-host` `1.45s` 全部 **PASSED**。
+- **离线二进制审计（`/Volumes/UniXNUBuild/sheng-macos27-fulltest-12g-20261221/`，`7m50s` exit `0`）**：
+  - `_native_stock_audio @ 0xfffffff007eee008 (__DATA_CONST)`：**`available=1`**、`subgraphs=4`、`modules=29`、`dap_iid=0x4615`、`firmware_segments=55`、`controls=182`、`coefficients={TRL:326, TLH:313, TLL:327, BLH:313, BLL:326, BRL:326}`（7 个防抽吸动态 PID 仍按 `#162` 为 `0`）；
+  - `kernel.macho.gpuaddon`（`NGPUADD2`，`35,526,472 B`，`332` `.nmir3`）：**6/6** CoreFP `.so` 全部命中；
+  - `kernel.macho`（`147,161,088 B`，`#405` 缩减 `__PRELINK_TEXT` 免溢出，同时保留 `#409` `_segNATIVERODATAB` 映射保护）：含 `awdl_dp_mode`（11）、`eapolclient`（2）、`ShengVirtualUvc`（168）、`_qcom_camera_probe`（2）、`_sheng_als_`（12）、`_sheng_fastrpc`（2）、`_sheng_sleep_system_`（20）、`_sheng_gpu_work_mhz`（2）；`wait_awake` `BL_COUNT=7`（6/6 业务调用点按 `w0` 分支守卫 + 1 bool 透传包装）；
+  - `payload.img`（`268,435,456 B`，77% 已用 / 剩 `61,218 KiB`）：`theme = "oc-like"`，`kernel_args` `968 B <= 1000 B`（含 `dp=3 gpu-acd=1 gpu-ifpc=1 awdl=1 als=2 dpu-ubwc=2 vm_compression_limit=163840`，无 `data-reset=`）；`FW_12G_FILES=24 FW_8G_HITS=0`。
+- **更新包与风险提醒**（`/Volumes/12873/sharkywoa_work/macos-27-stage-fulltest-12g-20261221/`，`SHA256SUMS.txt` **21/21 OK**）：
+  - 新增 `7-Show-Unixnu-Args.bat`、`8-Enable-Full-Features-Args.bat`、`9-Rollback-Safe-ALS0-GPU0.bat`、`update-unixnu-toml.ps1`（先备份 `unixnu.toml.bak-pre-fulltest`，遇 `data-reset=1` 或 `>995 B` 拒绝修改）。
+  - **重要风险提示**：上游 `#254` 实测 `als=2` 的 FastRPC SMMU 接管在 16 GiB 机器上曾与 `Ath12kWifi` 冲突；如遇 Wi-Fi 异常或 `gpu-ifpc=1`/`gpu-acd=1` 稳态问题，直接跑 `9-Rollback-Safe-ALS0-GPU0.bat`（设 `als=0 cam=0 gpu-acd=0 gpu-ifpc=0`）即可 10 秒回退，无需重刷。
+  - `fastboot/boot-12gb.img`（`90,882,048 B`）：`cf1d73cc4e538d7f0bcccd45329c4e6a11155a53ad66ee4ae40e27ebf7df7b97`
+  - `payload.img`（`268,435,456 B`）：`05d7395d79ff5b25b014ac3b73c050ecd2f9a9169f8afa3e9fde2e1a19e18aa4`
+  - `kernel.macho`（unsealed）：`b86733e3e1364e96d234e68426bdbafe762fa7be658070098d8d529edd873c17`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed）：`b2b4d31abf74299a9f8c58c5a7e68f9a47a92557d571a246d0206193c32e6dd9`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,472 B`）：`97df08bee8a623437d22e7347a55ed15c61aa6361604d9fd36843e62c85be86f`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`：`4934bdd208ef9ae800b0636c78ff216624fd2c8428440d21b2c364e47a3dac7e`
 
 ### 0-build-latest-12g-20261220-rodata. 合入 `UniXNU#409`（`__NATIVE_RODATA` 映射修复）并重编打包（`Not run on hardware`）
 
