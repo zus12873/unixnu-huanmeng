@@ -2,6 +2,32 @@
 
 更新于：2026-12-20
 
+### 0-build-latest-12g-20261220. 最新 12 GiB RELEASE 实机测试镜像构建与打包完成（`Not run on hardware`）
+
+- **构建元组**（构建前核实 6 仓上游全部 `0` behind；5 个 open PR 全部 `MERGEABLE / CLEAN`）：
+  - `UniXNU` `main`：`d6d5954c54f0`（`upstream/main f6d2ecbb5efb` 含 `#399/#403/#404` + 15 本地提交；`GopFramebuffer @ 0bf473b11adc`［`#20`］、`NativeMetal @ 0b4cc141aa79`［`cb6ca42` + `#83` + 5 项本地修复］）
+  - `UniXNU-sheng` `main`：`d6ff42de6adb`（`upstream/main d8c0c85a8096` 含 `#231/#242–#246` + 9 本地提交；`kernel.macho` 由 `--no-deps` 编译，带 `Ath12kWifi @ ae131dd56a8a`、`ShengUfs @ 6b58f0bb7da0`、`QcomDwc3 @ 7c13943a757c`、`QcomIris @ 023b83fea6f9`；9 个本地策略文件 `SHA256SUMS.txt` `OK`）
+  - `uefi-sheng` `sheng`：`a4486991a00e`（以 `UNIXNU_FIRMWARE_DEFINES=SHENG_RAM_GB=12` 重编 `RELEASE_CLANGPDB`，确认 `-DSHENG_12GB_MEMORY_MAP=1` = `264` 处；`GlobalVar` 内 1 处 `SHENG_8GB_MEMORY_MAP=1` 经 `strings` 确认为环境变量记录，非编译宏）
+- **构建产物与打包目录**（独立目录，未覆写 `sleep-disp3-fix-12g-20261220`；未触碰平板）：
+  - 构建输出：`/Volumes/UniXNUBuild/sheng-macos27-latest-12g-20261220/`（`release-build.log`、`payload-bootimg.log`、`firmware-12g.log`；`runtime` 软链 `/private/tmp/sheng-latest-12g-runtime`；`diskutil verifyVolume /Volumes/UniXNUBuild` exit `0`）。
+  - 双系统更新包：`/Volumes/12873/sharkywoa_work/macos-27-stage-latest-12g-20261220/`（`SHA256SUMS.txt` **17/17 OK**；`1-Update-MacOS-Payloads-latest-12g-20261220.bat` strict CRLF `161` 行，`GPU_SIZE=15154760`，`FW_SIZE=82524`；保留现有 `unixnu.toml` 与 Windows 11）。
+  - 注意：`./unixnu release` 多传 `--skip-setup` 时在 `payload` 阶段报 `board.toml [payload] has no skip_setup_tool`；去掉后按 `payload` → `UNIXNU_FIRMWARE_DEFINES=SHENG_RAM_GB=12 firmware/bootimg` 续跑完成（并在之后将 `Ath12kWifi` 还原回 `ae131dd5`、`ShengUfs` 还原回 `6b58f0bb`；核对 `b5c542a..ae131dd5` 对 `supplicant`/userspace 无改动）。
+- **离线审计与关键 SHA-256**：
+  - `wait_awake` 二进制指令审计（`kernel.macho` `__TEXT_EXEC`）：`_sheng_display_standby_wait_awake`（`0xfffffff00c2c57bc`）prologue 确认为 `bti c; adrp; add; ldar w8; cbnz w8; mov w0,#1; ret`；**6/6** 直接 `BL` 调用点全部按 `w0` 分支守卫（`tbz w0,#0` / `cbz w0` / `mov x8,x0; tbz w8,#0`），另 1 处（`0xfffffff00c43945c`）为 `cbz x8, ret_true; pacibsp; ... bl wait_awake; retab` 的 bool 透传包装。
+  - `kernel.macho` 含 `_sheng_als_*`、`_sheng_sleep_system_*`、`_sheng_gpu_work_mhz`、`_native_external_display_active`。
+  - `payload.json` 确认 `kernel_args` 含 `dp=3`、`dpu-ubwc=2`、`vm_compression_limit=163840` 且无 `data-reset=`。
+  - `fastboot/boot-12gb.img`（`70,385,664 B`，`ANDROID!` header v4）：`a166e0cdc65aac30ba6f8b6fc2443776211e020e76f538a3297407092acbf9b4`
+  - `payload.img`（`268,435,456 B`，剩 `83,386,368 B`）：`d0a1f0d3887fce8b10252ed81f1ff907d93e5f769eaaebf7506f0e8ba386bc8a`
+  - `kernel.macho`（unsealed）：`5a2b47f8b0e735cba39ed9a7d68a2eb52bc117c283b0720e0ed5ab800299534a`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed，`146,833,408 B`）：`ed26e3cec19b11082a9d5dce0b8b68cd7573ece20c0d1b8a02ce22fb3e9b2941`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`NGPUADD2`，`15,154,760 B`，`332` `.nmir3`）：`d216597c3524afbe82ab54423ff15ee60e862815cc087f2eb3178da7869222e1`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`9ea378e28fc87c50b5bdcaddda17f9a920db9722989f5d0b9139b0ccd9366db7`
+  - `EFI/UniXNU/Payloads/kernel.macho.adt`（`19,328 B`）：`adc926cc9d26c07ca6e5ef312e4141df16ea899dd56fd7db5c2eaa03d1c005e4`
+  - `EFI/UniXNU/Payloads/kernel.macho.vroot`（`1,712 B`）：`6e8ac799a419768077b86d85566b9f4e535f13b2bec38d62b4432e81f01a99f5`
+  - `EFI/UniXNU/Payloads/scratch-data.img`（`21,508,256 B`）：`39f9ad3f8a358798ec1819871c6556c7fe7271414dd5b551d105803e9b617187`
+  - `EFI/SharkyWoA/wn8030_mcu.bin`（`82,524 B`）：`9eb7213603474d926d3af1124d3c14d63cbfc58ea2f7f7d9fedc088093fd63c5`
+- **上机验证重点（`Not run on hardware`）**：Windows 11 管理员运行 `1-Update-MacOS-Payloads-latest-12g-20261220.bat`（确认 `unixnu.toml` 无 `data-reset=` 且含 `dp=3 dpu-ubwc=2 disp-standby=3 vm_compression_limit=163840`），重点实测 `NativeMetal cb6ca42 + #83 + 5 项本地修复`（Weather/Music/桌面流畅度）、`#242` MiPPS 充电与 UCSI、`#243` CoreAudio 1 ms 低延迟、`#244` 背光曲线、`#245` AV1/VP9、以及 `disp-standby=3` + DP 插拔/合盖主屏切换。
+
 ### 0-pr-batch-20261220. 推送 `UniXNU-sheng#247`、`NativeMetal#86`、更新 `#83`、清理 9 个 fork 旧分支、对齐本地主树（全部 `Not run on hardware`）
 
 - **1. 新开 `UniXNU/UniXNU-sheng#247`**：`fix/dpworker-wait-awake-retry` @ `cf443ce`（基于 `d8c0c85`，已过本地严格门禁 `RUN #8/#9/#10` 与远端 CI `Device documentation/porting-record` **✓ 9s**）。
