@@ -2,6 +2,21 @@
 
 更新于：2026-12-20
 
+### 0-pr-batch-20261220. 推送 `UniXNU-sheng#247`、`NativeMetal#86`、更新 `#83`、清理 9 个 fork 旧分支、对齐本地主树（全部 `Not run on hardware`）
+
+- **1. 新开 `UniXNU/UniXNU-sheng#247`**：`fix/dpworker-wait-awake-retry` @ `cf443ce`（基于 `d8c0c85`，已过本地严格门禁 `RUN #8/#9/#10` 与远端 CI `Device documentation/porting-record` **✓ 9s**）。
+- **2. `NativeMetal` PR 批次**：
+  - **`UniXNU/NativeMetal#83`（Draft）**：已 `--force-with-lease` 更新至 `0a9f87d`（基于 `cb6ca42`，含 8-bit `gidx.access` 修复、`air-to-nir-v122` 与冲突标记清理），并留言 `#issuecomment-7881564693`。
+  - **新开 `UniXNU/NativeMetal#86`（Ready）**：独立工作树 `NativeMetal-pr-clone-and-bc7-test`（`fix/clone-ubospec-and-bc7-test` @ `994932f`，`ef886a4` `_uboSpec*`/`_binningVariant*` 克隆修复 + `994932f` BC1-BC7 1-byte A2D 测试对齐）；通过 `run_objc_tests.py`（`ALL NMV2 OBJC++ HOST RUNTIME TESTS PASSED`）及严格 `pr-ci-gate.sh`（`RUN #14 hygiene rc=0`、`RUN #15 nativemetal-rust rc=0 31.76s`）。
+- **3. 9 个公开 fork 清理完成**：确认无 open PR 引用后，已删除 `UniXNU`、`UniXNU-sheng`、`GopFramebuffer`、`NativeMetal`、`ArmCpu`、`AppleKeyStoreState`、`ShengUfs`、`QcomDwc3`、`uefi-sheng` 上的 `codex/hw-verified-sleep-disp3-12g-20261220`，经 `git ls-remote` 复核全部 **`GONE`**。
+- **4. 本地主树对齐与 `TILED_6_3` D/S mip 核查**：
+  - `UniXNU-sheng/main`：无冲突 rebase 至 `d8c0c85`（`#246`）→ **`d6ff42de6adb`**（`ahead=9, behind=0`；回滚分支 `backup/pre-246-20261220`；9 个本地策略文件 `SHA256SUMS.txt` 校验 `OK`）。
+  - `UniXNU/main`：将 `drivers/NativeMetal` 子模块指针升至 **`0b4cc14`**（提交 `d6d5954c`）。
+  - **`e7d4fd7`（`TILED_6_3` D/S mip 金字塔）核查**：`cb6ca42`（`#84`）已自带等效实现（`nm_v2_compute_depth_tiled63_mip_layout` + `_hasD32S8MipPlanes`），已中止多余 cherry-pick，保留 `NativeMetal` 干净停在 `0b4cc14`。
+- **5. `UniXNU/LLM-Docs#13` 互链刷新**：已更新正文互链 `GopFramebuffer#20`、`UniXNU-sheng#247`、`NativeMetal#86`、`NativeMetal#83`。
+- **WSL CI 现状**：`pr-ci-gate.sh` 结束后已自动同步为最新本地主树（`UniXNU d6d5954c54f0`、`UniXNU-sheng d6ff42de6adb`、`NativeMetal 0b4cc141aa79`、`GopFramebuffer 0bf473b11adc`、`uefi-sheng a4486991a00e`、`LLM-Docs 90f1a318c1b2`、`Adreno740 0bd6c5e45288`）。
+- **下一步**：① 跟踪 `#247` / `#86` / `#20` / `#13` 审校与合并；② 如需实机验证新版组合树（`#399` + `#231/#242–#246` + `NativeMetal cb6ca42 + #83 + 5 项本地修复`），可另开 12 GiB RELEASE 构建。
+
 ### 0-wave-123-20261220. `NativeMetal` 与 `#83` 迁移至 `cb6ca42`、`dpworker` PR 过严格门禁、`LLM-Docs#13` 正文刷新（全部 `Not run on hardware`）
 
 - **1. `NativeMetal` 本地与 `#83` 迁移至 `upstream/main cb6ca42`（含 `#84/#85`）**：
