@@ -2,6 +2,38 @@
 
 更新于：2026-12-20
 
+### 0-build-latest-12g-20261220-night. 追齐远端最新进度并构建/打包 12 GiB RELEASE 镜像（`Not run on hardware`）
+
+- **同步与去重元组**（回滚分支均为 `backup/pre-sync3-20261220`；9 个本地根卷策略文件 `SHA256SUMS.txt` `9/9 OK`；未推送任何远端）：
+  - `UniXNU` `main`：`8fca5e43`（rebase 至 `upstream/main c0748a38` 含 `#406/#408`，`kits/XnuPrelink` 升至 `c9082c97` 支持 `__NATIVE_RODATA`；丢弃已入上游的 `c07c26e0`；`drivers/GopFramebuffer @ 0bf473b1`［`#20`］；`drivers/NativeMetal` 指针升至 `3093b23`）。
+  - `UniXNU-sheng` `main`：`46698ba`（rebase 至 `upstream/main 4c688195` 含 `#248–#258`：`QcomIris @ d037ff9`、`QcomCamera @ 9b42272`［`cam=1` 门控］、FastRPC/TFTP 传感器栈、`awdl=1`/`als=2`、主线 GPU DCVS `simple_ondemand` 阈值、纯内核 Virtual UVC 1.1 桥［macOS 默认开启］；消解 `BootWatchdogPolicy.c` 保留 `#258` 放行 `com.apple.cameracaptured` 并保留本地遥测守护禁用；保留 `sheng_bright_save=3`［上游默认 `0`］；`AdspProbe.cpp` 合并 `kEvQmp=32` 与 `kClients=5`；`ShengBattery.cpp` 保留 `#248` `ShengBatteryThermalBypass`/`sheng_battery_thermal_bypass_step` 并叠加 `panelOff || sleeping` 立即清除旁路；追加 `46698ba` 清除 `ThermalPolicy.h` 剩余第二处冲突标记）。
+  - `NativeMetal` `local/cb6ca42-20261220`：`3093b23`（rebase 至 `upstream/main 24d1597` 含 `#87` 并行/渲染编码器同步与 `active_pass_id` 拒提交、`#88` RAII `ParallelEncGuard`；合并本地 `6ab835e`/`ed6c2e9`/`76c3cd9`/`e01bd01`/`1664c62` 与 `#83` 守卫，保留 `_prepareCommitForOpenRenderPassOutDeferred:` 先行退让、`_waitForActiveEncodersBeforeCommit` 守卫与锁外计数更新）。
+  - `uefi-sheng` `sheng`：`a4486991`（以 `UNIXNU_FIRMWARE_DEFINES=SHENG_RAM_GB=12` 重编 `RELEASE_CLANGPDB`：`FW_12G_FILES=24`、`FW_8G_HITS=0`）；`UniXNU-sm8550-common`：`507be68`；`LLM-Docs`：`90f1a31`。
+  - **子模块编入说明**：`./unixnu release` 启动时调用 `update_submodules()`，因此本版 `kernel.macho` 实际编入上游钉住的 `Ath12kWifi @ b5c542a`（**不含**本地 `ae131dd` 的 AWDL 隐私 MAC 轮换重启修复）与 `ShengUfs @ d9cdb02`（PR `#21`，较旧本地 `6b58f0b` 更新），以及 `QcomIris @ d037ff9`、`QcomCamera @ 9b42272`。构建后工作树已恢复 `Ath12kWifi @ ae131dd`、`ShengUfs @ 6b58f0b`。
+- **主机与 WSL CI 验证**：
+  - `NativeMetal` ObjC++：`python3 NativeMetal/tools/run_objc_tests.py` → **`ALL NMV2 OBJC++ HOST RUNTIME TESTS PASSED`**。
+  - `UniXNU-sheng` 主机套件：`check-sensors-fastrpc-host.py`（153 checks）、`check-gpu-dcvs-policy-host.py`、`check-charger-auth-host.py`、`check-thermal-policy-host.py`、`check-boot-watchdog-policy.py`、`check-cpufreq-snapshot-host.py`、`check-fairplay-diag-export-host.py`、`check-sheng-dp-host.py`、`check-display-standby-host.py`、`check-panel-power-host.py`、`check-sheng-sleep-host.py`、`check-log-formats.py`（156 calls）、C++23 ASan/UBSan `sheng_uvc_host` 全部 **PASS**。
+  - **WSL Docker CI `RUN #16`**（`ref=local-sync`，`suite=all`，`63.05s`）：**`7/7 PASSED`**（`hygiene 0.75s`、`unixnu-core-host 0.95s`、`gopframebuffer-host 2.35s`、`uefi-sheng-host 1.35s`、`unixnu-sheng-host 25.72s`、`nativemetal-rust 31.24s`、`xnu-toolchain-smoke 0.65s`）。
+- **构建产物与打包目录**（独立目录，未覆写 `latest-12g-20261220`；未触碰平板）：
+  - 外置构建卷恢复：`diskutil eject /dev/disk6 && hdiutil attach /Volumes/12873/UniXNU-build.sparsebundle`，`diskutil verifyVolume /Volumes/UniXNUBuild` exit `0`。
+  - 构建输出：`/Volumes/UniXNUBuild/sheng-macos27-latest-12g-20261220-night/`（`release-build.log`，`8m20s`，exit `0`；`runtime` 软链 `/private/tmp/sheng-latest-12g-night-runtime`；使用 `--no-deps --target RELEASE --data-ramdisk .../data.dbr --kernel-arg dp=3` 与 `UNIXNU_FIRMWARE_DEFINES=SHENG_RAM_GB=12`）。
+  - 双系统更新包：`/Volumes/12873/sharkywoa_work/macos-27-stage-latest-12g-20261220-night/`（`SHA256SUMS.txt` **17/17 OK**；`1-Update-MacOS-Payloads-latest-12g-20261220-night.bat` strict CRLF `163` 行，`6510 B`，`GPU_SIZE=15156632`，`FW_SIZE=82524`；保留现有 `unixnu.toml` 与 Windows 11）。
+- **离线审计与关键 SHA-256**：
+  - `kernel_args`（`948 B <= 1000 B`）：`payload.json` 与 `package.manifest.json` 含 `dp=3`、`awdl=1`、`als=2`、`dpu-ubwc=2`、`vm_compression_limit=163840` 且**无** `data-reset=`（`payload.img` 中 1 处 `data-reset=1` 与前版一致，仅在启动菜单 `confirm_args`）。
+  - `kernel.macho` 含 `__NATIVE_RODATA`（`0xfffffff00fc54000`，`1,949,696 B`）、`_qcom_camera_*`、`ShengVirtualUvc`（81 符号）、`_sheng_als_`（6）、`_sheng_fastrpc`（1）、`_sheng_sleep_system_`（10）、`_sheng_gpu_work_mhz`（1）、`_native_external_display_active`（1）。
+  - `wait_awake` 二进制审计（`0xfffffff00c2c91f0`）：prologue `bti c; adrp; add; ldar w8 (b8bfc108); cbnz w8; mov w0,#1; ret`；**7** 处直接 `BL` 中 **6/6** 业务调用点全部按 `w0` 分支守卫（`tbz w0,#0` / `cbz w0` / `mov x8,x0; tbz w8,#0`），另 1 处（`0xfffffff00c446a74`）为 bool 透传包装。
+  - `fastboot/boot-12gb.img`（`70,946,816 B`，`ANDROID!` v4）：`a2e44b167de4bd60b829578ce7b73f67430f75051ec25a3371fd87e75fd0976c`
+  - `payload.img`（`268,435,456 B`，70% 已用 / 剩 `79,238 KiB`）：`24ad120637c1b5c350688a78e2e867595b6b5dac708b1be9e1281dc6701ca12f`
+  - `kernel.macho`（unsealed，`149,078,016 B`）：`e2deb134f8832218f75c0f8561cb93de1c6bec77eb6e028aca1e9b403e7a822a`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed，`149,078,016 B`）：`aa580b72bd1fc95e341f174fef9143d47cc75fe13ba2953785ea16b44f1a1e64`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`NGPUADD2`，`15,156,632 B`，`332` `.nmir3`）：`0f902b1b9646a619d4512f5df35c1c16de16fbe04de927175870f02cec3b4fc5`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`a215527f8ed3a5dd495ad538210fc76a9c74c25fca55e5daafc87e51a94dcd70`
+  - `EFI/UniXNU/Payloads/kernel.macho.adt`（`19,328 B`）：`5b4bf05744d9cfed0460dfb29151e0fd71e4760c393317069f1ba9c3764521f4`
+  - `EFI/UniXNU/Payloads/kernel.macho.vroot`（`1,712 B`）：`6e8ac799a419768077b86d85566b9f4e535f13b2bec38d62b4432e81f01a99f5`
+  - `EFI/UniXNU/Payloads/scratch-data.img`（`21,508,256 B`）：`39f9ad3f8a358798ec1819871c6556c7fe7271414dd5b551d105803e9b617187`
+  - `EFI/SharkyWoA/wn8030_mcu.bin`（`82,524 B`）：`9eb7213603474d926d3af1124d3c14d63cbfc58ea2f7f7d9fedc088093fd63c5`
+- **待办（未擅自执行远端操作）**：① `UniXNU-sheng#247` 因 `#248–#258` 仍 `CONFLICTING/DIRTY`，如需修复须在独立 PR 工作树 rebase 并过 `pr-ci-gate.sh`；② 实机更新后重点验证 Virtual UVC 摄像头、`als=2` 自动亮度、`awdl=1` AirDrop、AV1/VP9（`QcomIris d037ff9`）、`NativeMetal #87/#88 + 天气/OpenPass` 与 `disp-standby=3` + DP。
+
 ### 0-build-latest-12g-20261220. 最新 12 GiB RELEASE 实机测试镜像构建与打包完成（`Not run on hardware`）
 
 - **构建元组**（构建前核实 6 仓上游全部 `0` behind；5 个 open PR 全部 `MERGEABLE / CLEAN`）：
