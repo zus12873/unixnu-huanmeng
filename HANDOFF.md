@@ -2,6 +2,19 @@
 
 更新于：2026-12-20
 
+### 0-dev-workflow-local-ci-20261220. 规范开发工作流与提 PR 前强制本地 CI 门禁
+
+- **新增规范与规则同步**：
+  - [`docs/workflow.md`](docs/workflow.md)：定义完整 6 阶段流程（查重同步 → 日常开发 → 独立 PR 工作树 → 强制本地 CI 门禁 → 人工确认后推 PR & `gh pr checks` → 上机验证边界）、仓库与 WSL CI 套件映射及运维命令。
+  - [`CLAUDE.md`](CLAUDE.md)（通过 `@[CLAUDE.md]` 自动同步至 `.agents/rules/claude-rules.md`）：在 `## 提交` 下新增硬规则——所有 PR 须先通过 `./scripts/pr-ci-gate.sh <仓库> <PR工作树> --fetch`（退出码 `0`）后方可申请推送或开 PR；`ssh wsl` 不可达时须停下告知用户，不得私自跳过。
+- **门禁脚本**：
+  - [`scripts/wsl-ci/wsl-ci.sh`](scripts/wsl-ci/wsl-ci.sh)：新增 `--override <repo>=<path>` 与 `--ref <label>`（兼容 macOS Bash 3.2，自动解析 `upstream/main|upstream/sheng|origin/main|origin/sheng`，JSON payload 走 `python3 json.dumps`）。
+  - [`scripts/pr-ci-gate.sh`](scripts/pr-ci-gate.sh)：串联 `[1/6]` 工作区干净与分支核验、`[2/6]` `diff --check` / 私密 / 本地策略 / 零 AI 署名检查、`[3/6]` 严格 `porting-record.py check`、`[4/6]` macOS 专属单测（`music-bridge` 变动自动跑 `test_music_bridge.py`）、`[5/6]` WSL Docker CI 对应套件（PR 覆盖结束后自动还原 WSL 仓库至本地主开发树）与 `[6/6]` PR 检查清单。
+- **端到端实测（`UniXNU-sheng-pr-dpworker-wait-awake` @ `826b27ff560b`，未 push / 未改远端）**：
+  - `[1/6]–[3/6]` PASS（`ahead=2 behind=12` 告警、`porting-record`: `sheng: 18 structured areas checked`）。
+  - `[5/6]` WSL Docker CI：`RUN #4 hygiene` `rc=0 (0.71s)`、`RUN #5 unixnu-sheng-porting-record` `rc=0 (0.79s)`、`RUN #6 unixnu-sheng-host` `rc=0 (24.04s)`；结束后自动将 WSL `~/ci-server/repos/UniXNU-sheng` 还原回 `6b205d8a0a09 (ahead 9)`。
+  - **顺带发现上游继续推进**（WSL Step 1 实时 fetch）：`UniXNU upstream/main` → `f6d2ecbb5efb`、`UniXNU-sheng upstream/main` → `74b9e3d0ed90`。
+
 ### 0-sync-and-wsl-ci-20261220. 同步远端主线进度 + `ssh wsl` 自建 Docker CI 服务器落地并通过 Run #3（7/7 PASSED）
 
 - **本地开发树同步（全部未 push；9 个本地策略文件 SHA-256 9/9 校验 `OK`）**：
