@@ -2,6 +2,31 @@
 
 更新于：2026-12-20
 
+### 0-wave-123-20261220. `NativeMetal` 与 `#83` 迁移至 `cb6ca42`、`dpworker` PR 过严格门禁、`LLM-Docs#13` 正文刷新（全部 `Not run on hardware`）
+
+- **1. `NativeMetal` 本地与 `#83` 迁移至 `upstream/main cb6ca42`（含 `#84/#85`）**：
+  - 回滚备份：`NativeMetal` 与 `NativeMetal-pr-weather-defensive-guards` 均已打 `backup/pre-cb6ca42-20261220`（`caf82f5` / `215d188`）；原 `local/latest-upstream-20261219` 留作 `caf82f5` 未改动。
+  - **`NativeMetal#83` 工作树**（`NativeMetal-pr-weather-defensive-guards`，`fix/a740-tier2-preamble-lrz-atomic-guards` → **`0a9f87d16859`**，`ahead=6, behind=0`，**尚未 force-push**）：
+    - Rebase 至 `cb6ca42`（保留 `#81` 的 Mesa Turnip valid null descriptor 填充并叠加 `!_tier2{Tex,Smp}Heap.cpu_ptr` 清理守卫；AIR cache revision 升至 `air-to-nir-v122`；补修 8-bit `load_global`/`store_global` 的 `gidx.access` 原子属性遗漏 `99956e8`；清除 `pr-ci-gate.sh` 拦下的 `nmv2_objc_runtime_test.mm:6006` 遗留冲突标记 `0a9f87d`）。
+    - 验证：`./scripts/pr-ci-gate.sh NativeMetal NativeMetal-pr-weather-defensive-guards --fetch --strict-base` **PASS**（`RUN #11 hygiene rc=0 1.93s`、`RUN #12 nativemetal-rust rc=0 33.79s`）；`pm4_a740_test`（ASan/UBSan + `-Wno-missing-field-initializers`）**PASS**。
+    - **发现上游 `cb6ca42` 自身两处主机测试缺陷**：① `nm_v2_clone_compiled_function` 未拷贝 `_uboSpecCount/_uboSpecSlots/_uboSpecOffsets/_uboSpecValues`（导致 `run_objc_tests.py` 在 `#83` 上提前 abort）；② `test_bc1_to_bc7_textures_uploads_and_blits` 仍断言 PR `#74` 前的旧 CPU 拷贝行为。
+  - **`NativeMetal` 本地迁移分支**（`NativeMetal/`，当前检出 **`local/cb6ca42-20261220` @ `0b4cc14`**，`ahead=13, behind=0`）：
+    - 基于 `0a9f87d` 叠回 `cb6ca42` 仍缺失的 5 项本地修复（`e01bd01` `_uboSpec*`+`_binningVariant*`、`6ab835e` Weather `PassAlreadyOpen`/`MPSCommandBufferImageCache`、`ed6c2e9` 未提交 `CommandPlan` 回收、`76c3cd9` `_committedFlag`/TOCTOU、`1664c62` `fc-harvest` 日志与空块循环展开守卫）+ `065a08e` `NMV2TestMockMpsImageCache` 测试辅助类 + `0b4cc14` BC1-BC7 1-byte A2D 测试对齐。
+    - 验证：`python3 NativeMetal/tools/run_objc_tests.py` → **`ALL NMV2 OBJC++ HOST RUNTIME TESTS PASSED`**；**WSL Docker CI Run #13**（`nm-cb6ca42-20261220`，`all`，`65.45s`，基于 `065a08e375f3`；后续 `0b4cc14` 仅改 ObjC 测试文件）**7/7 PASSED**（`hygiene 0.74s`、`unixnu-core-host 0.96s`、`gopframebuffer-host 2.3s`、`uefi-sheng-host 1.35s`、`unixnu-sheng-host 26.61s`、`nativemetal-rust 32.76s`、`xnu-toolchain-smoke 0.71s`）。
+    - **未迁入项（如实记录）**：`e7d4fd7` 的 mipmapped `TILED_6_3` depth/stencil 金字塔（`cb6ca42` 仍记录 `tiled63_depth_mips_unsupported`；`heap_cs_only` 已在上游 `#81`/`cb6ca42` 内），如 Weather/VFX 需要须单开兼容迁移；`UniXNU/main` 的 `drivers/NativeMetal` 子模块指针暂仍钉在 `caf82f5`（待确认后再升至 `0b4cc14` 并跑 12 GiB RELEASE 构建）。`test_air_v6_unit.cpp`（需 Mesa 构建产物）本次未运行。
+- **2. `UniXNU-sheng-pr-dpworker-wait-awake` rebase 至最新 `d8c0c85`（`#246`）并通过严格门禁（未 push）**：
+  - 备份分支：`backup/pre-rebase-20261220` → `826b27f`。
+  - 同步发现上游新增 `d8c0c85`（`#246` `AudioProbe.cpp` `undef MAXPRI`），已无冲突 rebase（`d43dce8` `fix(dp)` + `3a32aa3` `docs(porting):` + `cf443ce` 更新 `revision = "d43dce8abf3e44bb74a16a8f45e5efd6f405f1a0"`，`ahead=3, behind=0`）。
+  - 验证：`./scripts/pr-ci-gate.sh UniXNU-sheng UniXNU-sheng-pr-dpworker-wait-awake --fetch --strict-base` **PASS**（`sheng: 18 structured areas checked`、`RUN #8 hygiene rc=0 0.7s`、`RUN #9 unixnu-sheng-porting-record rc=0 0.84s`、`RUN #10 unixnu-sheng-host rc=0 23.62s`，结束自动还原 WSL `UniXNU-sheng` 至 `a83755c4f543`）。注：`UniXNU-sheng/main` 本地 `a83755c` 现落后 `#246` 1 个提交。
+- **3. `LLM-Docs#13` 正文刷新 + 9 个公开 fork `codex/hw-verified-sleep-disp3-12g-20261220` 审计**：
+  - 已用 `gh pr edit 13 --repo UniXNU/LLM-Docs` 按实时 `gh pr view` 状态刷新正文（覆盖 `#81/#84/#85`、`#18/#19/#20`、`#3/#4`、`QcomIris#2`、`#398/#399/#403/#404`、`#221/#222/#224/#230/#231/#242–#246`、`#83` Draft 及已关闭项）。
+  - 9 个公开 fork（`UniXNU`、`UniXNU-sheng`、`GopFramebuffer`、`NativeMetal`、`ArmCpu`、`AppleKeyStoreState`、`ShengUfs`、`QcomDwc3`、`uefi-sheng`）经 `git ls-remote` 确认全部存在 `codex/hw-verified-sleep-disp3-12g-20261220`；**尚未删除**，待用户明确确认。
+- **待用户确认的远端/下一步操作**：
+  1. 是否推送 `UniXNU-sheng-pr-dpworker-wait-awake`（`cf443ce`）并开 PR；
+  2. 是否 force-push 更新 Draft PR `UniXNU/NativeMetal#83`（`0a9f87d`），以及是否另提 6 行修复 PR（`e01bd01` `_uboSpec*` 克隆修复）与 `0b4cc14` BC1-BC7 测试对齐 PR；
+  3. 是否确认删除 9 个公开 fork 上的 `codex/hw-verified-sleep-disp3-12g-20261220`；
+  4. 是否将 `UniXNU/drivers/NativeMetal` 指针升至 `0b4cc14` 并将 `UniXNU-sheng/main` 追齐 `#246`（以及是否另补 `e7d4fd7` `TILED_6_3` D/S mip 金字塔）。
+
 ### 0-sync-pm-20261220. 二次追齐上游（`UniXNU#399` 已合入、`UniXNU-sheng #231/#242–#245`）+ WSL CI Run #7（7/7 PASSED）
 
 - **同步前备份分支**：`UniXNU` `backup/pre-sync2-20261220` → `0eafd57d5833`；`UniXNU-sheng` `backup/pre-sync2-20261220` → `6b205d8a0a09`。9 个本地根卷策略文件已按 `SHA256SUMS.txt` 校验 **9/9 `OK`**。
