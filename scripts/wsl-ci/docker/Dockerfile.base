@@ -1,0 +1,65 @@
+FROM python:3.11-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    CARGO_HOME=/opt/cargo \
+    RUSTUP_HOME=/opt/rustup \
+    PATH="/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# Switch Debian apt sources to USTC mirror for fast local CI builds on WSL.
+RUN sed -i 's|http://deb.debian.org|http://mirrors.ustc.edu.cn|g; s|https://deb.debian.org|https://mirrors.ustc.edu.cn|g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || \
+    sed -i 's|http://deb.debian.org|http://mirrors.ustc.edu.cn|g' /etc/apt/sources.list \
+    && apt-get -o Acquire::http::Proxy="DIRECT" -o Acquire::https::Proxy="DIRECT" update \
+    && apt-get -o Acquire::http::Proxy="DIRECT" -o Acquire::https::Proxy="DIRECT" install -y --no-install-recommends \
+    autoconf \
+    automake \
+    bison \
+    build-essential \
+    ca-certificates \
+    clang \
+    cmake \
+    curl \
+    device-tree-compiler \
+    file \
+    flex \
+    g++ \
+    gcc \
+    git \
+    jq \
+    libasan8 \
+    libbsd-dev \
+    libclang-rt-19-dev \
+    libncurses-dev \
+    libssl-dev \
+    libtool \
+    libubsan1 \
+    libxml2-dev \
+    lld \
+    llvm \
+    make \
+    ninja-build \
+    patch \
+    pkg-config \
+    python3 \
+    sqlite3 \
+    texinfo \
+    unzip \
+    uuid-dev \
+    xz-utils \
+    zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Rust stable via USTC mirror (direct, no proxy) for NativeMetal host tests.
+RUN NO_PROXY="*" no_proxy="*" http_proxy="" https_proxy="" \
+    RUSTUP_DIST_SERVER="https://mirrors.ustc.edu.cn/rust-static" \
+    RUSTUP_UPDATE_ROOT="https://mirrors.ustc.edu.cn/rust-static/rustup" \
+    curl -sSf https://mirrors.ustc.edu.cn/rust-static/rustup/rustup-init.sh \
+      | NO_PROXY="*" no_proxy="*" http_proxy="" https_proxy="" \
+        RUSTUP_DIST_SERVER="https://mirrors.ustc.edu.cn/rust-static" \
+        RUSTUP_UPDATE_ROOT="https://mirrors.ustc.edu.cn/rust-static/rustup" \
+        sh -s -- -y --default-toolchain stable --profile minimal \
+    && chmod -R a+rX /opt/cargo /opt/rustup \
+    && rustc --version && cargo --version && clang --version && gcc --version
+
+WORKDIR /workspace

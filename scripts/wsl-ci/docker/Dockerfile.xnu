@@ -1,0 +1,17 @@
+FROM unixnu-ci-base:24.04
+
+ENV XNU_LINUX_PREFIX=/opt/xnu-linux
+
+# Note: Allenwdk/xnu-linux-toolchain builds cctools-port (ld64/ar/strip/nm/otool),
+# bootstrap_cmds (mig/migcom), libdispatch + BlocksRuntime, lzfse, unifdef, ninja, tcsh,
+# and Python shims (iig/plutil/xcrun). Zero Apple SDK required.
+# Do NOT put /opt/xnu-linux/cctools/bin on PATH during bootstrap (its Mach-O `as` shadows GNU `as`).
+RUN git clone --depth 1 https://github.com/Allenwdk/xnu-linux-toolchain.git /opt/xnu-linux-toolchain \
+    && cd /opt/xnu-linux-toolchain \
+    && PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" CC_HOST=gcc bash ./bootstrap.sh --prefix /opt/xnu-linux --jobs "$(nproc)" \
+    && rm -rf /opt/xnu-linux/src \
+    && chmod -R a+rX /opt/xnu-linux /opt/xnu-linux-toolchain
+
+ENV PATH="/opt/xnu-linux/bin:/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+RUN ls -la /opt/xnu-linux/bin /opt/xnu-linux/cctools/bin /opt/xnu-linux/lib
+WORKDIR /workspace
