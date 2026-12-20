@@ -2,6 +2,26 @@
 
 更新于：2026-12-20
 
+### 0-build-latest-12g-20261220-rodata. 合入 `UniXNU#409`（`__NATIVE_RODATA` 映射修复）并重编打包（`Not run on hardware`）
+
+- **实机现象与根因闭环**：`macos-27-stage-latest-12g-20261220-night` 实机停在 `DARWINBOOT: inputs validated; exiting boot services`（`vinfo` 初始化前挂死）。核对确认已用上全部 `upstream/main`，根因为上游 `#406/#408`（`XnuPrelink c9082c9`）拆出 `__NATIVE_RODATA`（`0xfffffff00fc54000`，`1,949,696 B`）而尚未合入修复 PR **`UniXNU/UniXNU#409`**（`2f326111`，23:14:45 推送，**OPEN**），导致 `arm_vm_init()` / `arm_vm_prot_init()` 未映射与保护 `__NATIVE_RODATA`。
+- **修复与增量重编**：
+  - `UniXNU` `main`：`e44d606e`（cherry-pick `2f326111`，新增 `patches/xnu-12377/native-rodata-segment.patch` 并写入 `profiles/arch/arm64e/patches/xnu/series:68`）。
+  - 重新挂载并校验 `/Volumes/12873` 与 `/Volumes/UniXNUBuild`（`verifyVolume` exit `0`）。
+  - 增量重编 `kernel` → `payload` → `bootimg`（日志 `kernel-rodata-fix.log`、`payload-rodata-fix.log`、`bootimg-rodata-fix.log`，`3m04s` exit `0`，复用已验 12 GiB RELEASE `SILICIUM_UEFI.fd`；完成后还原工作树 `Ath12kWifi @ ae131dd`、`ShengUfs @ 6b58f0b`；编入仍为上游钉住的 `b5c542a`/`d9cdb02`）。
+- **离线二进制审计**：
+  - `xnu-patches.list:68` 确认 `native-rodata-segment.patch` 已应用；`kernel.macho` 含 `_segNATIVERODATAB`（`0xfffffff007de0678`）、`_segSizeNATIVERODATA`（`0xfffffff007de0680`）；指令扫描确认 `arm_vm_prot_init`（`0xfffffff00bb7ef44`）与 `kernel_text_contains`（`0xfffffff00bb80df0`）均引用 `_segNATIVERODATAB`。
+  - `wait_awake`（`0xfffffff00c2c91f0`）：`BL_COUNT=7`，6/6 业务调用点按 `w0` 分支守卫 + 1 bool 透传包装；`FW_12G_FILES=24 FW_8G_HITS=0`；`payload.json` 含 `dp=3 awdl=1 als=2 dpu-ubwc=2 vm_compression_limit=163840` 且无 `data-reset=`。
+- **更新包**（独立目录，未覆盖 `night`；`SHA256SUMS.txt` **17/17 OK**，`1-Update-MacOS-Payloads-latest-12g-20261220-rodata.bat` strict CRLF `6514 B`，`GPU_SIZE=15156640`，`FW_SIZE=82524`）：
+  - 目录：`/Volumes/12873/sharkywoa_work/macos-27-stage-latest-12g-20261220-rodata/`
+  - `fastboot/boot-12gb.img`（`70,950,912 B`）：`a5987150d0a6fc4ca9dbb09273e2055888bebb35a7cbc041bbcd2481051bc716`
+  - `payload.img`（`268,435,456 B`，70% 已用 / 剩 `79,238 KiB`）：`f196b51f2745558e4dcb8e7740de6dae7f8af3bc72269feee76bd526c9893302`
+  - `kernel.macho`（unsealed）：`ec68ad14f93c8572b5aa5492fa684f7f3aa982dd15869ca4236620120b3b9f13`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed）：`19682714b7b01c8e08ab83b78fedb16e793bbbabae9f7556f0b2f5c33e8710f7`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`15,156,640 B`）：`0661735f7e2181a216558d37272c4c057bdb0f3829b7d4ab99ef2ce1529c8994`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`：`cd07439da889eebbe5c3bfb0c63b3627877f82e0130bf57dae940b714d2b6c1b`
+  - `EFI/UniXNU/Payloads/kernel.macho.adt`：`ff8121588f30e474ac4497b9a926976b6b8d05491eee525a121112a059a44246`
+
 ### 0-build-latest-12g-20261220-night. 追齐远端最新进度并构建/打包 12 GiB RELEASE 镜像（`Not run on hardware`）
 
 - **同步与去重元组**（回滚分支均为 `backup/pre-sync3-20261220`；9 个本地根卷策略文件 `SHA256SUMS.txt` `9/9 OK`；未推送任何远端）：
