@@ -2,6 +2,27 @@
 
 更新于：2026-12-21
 
+### 0-build-usbhostfix-12g-20261221. USB-C Host 枚举失败定位、副中断环 4 ms 轮询 + `kern.unixnu_usb_diag` 与 12 GiB RELEASE 重编（`Not run on hardware`）
+
+- **实机根因与排查（`audiofix-12g-20261221`）**：
+  - 顺带实测 `audiofix` 麦克风已恢复：`ShengAudio` `pframes=480, lead=14400, inlead=960, zpf=65536, state=0xc`，`MIC_DIAG` `capture: st=7 status=0 asked=200 back=200 bytes=191328 peak=1336 mean=173 nonzero=95337`（播放统计待用户测试）。
+  - 直连 SSD 与接拓展坞均枚举失败，翻面 180° 无效；`AppleUSB20XHCIPort`（`PORTSC 0x0e000e63`, HS, `ConnectCount=14 / EnumerationFailureCount=13`）报 `0xe00002d6 (timeout)`（5000 ms），`AppleUSB30XHCIPort`（`PORTSC 0x0e001263`, SS, `ConnectCount=28 / EnumerationFailureCount=27`）报 `0xe00002ed (transaction error)`，随后命令环 `Stop Endpoint`（`02013c01`）超时 2001 ms 并触发 `hardwareExceptionThreadCallGated: 0x00000040`。已排除供电、DP 冲突、180° 方向与文件系统缺失。
+  - **跨仓核查结果**：`UniXNU/QcomDwc3` PR `#2`、`UniXNU-sheng#190` 与 issues 未包含副中断环修复；在 `TongHuaQWQ/macOS-ForUke`（commit `379df55e`，同 `26C5035r` 内核）查到 `QcomDwc3Xhci` 在单 GIC SPI 平台上需对 Interrupter 1 (`ioInterrupt`) / 2 (`isochronousInterrupt`) 做 4 ms 轮询，且 `UniXNU-sheng/scripts/usb-xhci-26C5035r.json` 对应槽位地址与 PAC diversity 完全一致（slot `391`=`0x6921`、`393`=`0xcc70`、`398`=`0xed5`）；`breezeczz/UniXNU-caihong` 另有 `ERSTBA` 写序与 `DWC31 >= 1.90a` `CORESOFTRESET` 差异（未并入本轮以保持单变量验证）。
+- **代码改动（本地提交，未推送远端）**：
+  - `UniXNU-sheng/drivers/QcomDwc3` 分支 `local/usb-host-fix-20261221` @ `4c0b9de`（同步工作树 `/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomDwc3`）：`QcomDwc3Xhci` 新增 `workLoop` 4 ms `IOTimerEventSource` 轮询 Interrupter 1/2（含 `stop()` 清理）、`ringDoorbell` 补 `dmb oshst` + 读回冲刷与计数，并导出 `qcom_dwc3_format_diag`；保持 `XHCI_WRITE64` 与 `setCoreRole` 不变。
+  - `UniXNU-sheng` `main` @ `9ccabd7` + `023e423`：绑定 `usb-xhci-26C5035r.json` 槽位 `391/393/398`；`build-gop-legacy-display-27.py` 前向声明 `IOInterruptEventSource`、按 fixture 生成 `QCOM_DWC3_HAS_XHCI_INTR_HOOKS` 并支持 `QCOM_DWC3_DIR` 覆盖（避免 `./unixnu release` 子模块重置回 `7c13943`）；`BootDiagExport.c` 注册只读 `kern.unixnu_usb_diag`。
+- **验证与构建**：
+  - 主机检查：`py_compile`、`json.tool`、`discriminator()` 3/3 `match=True`、`check-log-formats.py`（156）、`ucsi_host.cpp`（`-Wall -Wextra -Werror`）、`BootDiagExport.c`/`QcomDwc3.cpp` 标记检查、`git diff --check` 全 **PASS**（`check-sheng-dp-host.py` 前置 208 项 PASS，末尾因无关的 `ShengUfs` 预期常量差异停止，未改动 `ShengUfs`）。
+  - 第一轮链接因 `./unixnu release` 重置 `drivers/QcomDwc3` 回 `7c13943` 导致 `_qcom_dwc3_format_diag` 未定义（拦截了漏打补丁风险）；加上 `QCOM_DWC3_DIR` 后第二轮增量重编 **PASS**（`4m18s`, `BUILD_RC=0`）。
+  - 离线审计：符号确认 `AppleUSBXHCI::ioInterrupt` / `isochronousInterrupt`、`QcomDwc3Xhci::ringDoorbell` / `start` / `stop`、`_qcom_dwc3_format_diag`、`_unixnu_usb_diag`、`_native_stock_audio`、`_sheng_audio_probe`；`kernel_command_line_bytes=969`（无 `data-reset=`，含 `dp=3 gpu-acd=1 gpu-ifpc=1`）；`payload.img` 77%（剩 `60 MiB`）、`theme = "oc-like"`、`gpuaddon` `35,526,712 B`（`NGPUADD2`，含 CoreFP `.so`）、`uefi-sheng` `SHENG_RAM_GB=12`。
+- **更新包**（`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix-12g-20261221/`，`SHA256SUMS.txt` **21/21 OK**，`1-Update-MacOS-Payloads-usbhostfix-12g-20261221.bat` `6502 B` / CRLF `163` / `GPU_SIZE=35526712`）：
+  - `fastboot/boot-12gb.img`（`90,853,376 B`）：`e8998b6ec6fffd3c1f79f22bc82985d9899e358abe04a0cfe5b3aad599079c9e`
+  - `payload.img`（`268,435,456 B`）：`780ca657963a6e74d79816685ffd9aa7a0ed8ee99365aeb6edc3a9b0dd5f9bff`
+  - `kernel.macho`（unsealed，`147,161,088 B`）：`e7f230e8d6a41dd5d5e57b076e61aa02e68b3b9953548a16b48776399c396509`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed）：`5a0e11a8b4c65f94c5301a418a322e07efaf8acb2bdb97f8a76d22c6b33e0c41`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,712 B`）：`1af54805d2ea4320cdcb9d8bde373def67ab474e41692722209975ad28d03f24`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`4f20cbb0ac88a086ad062e3081519277a41d1adf46c2869bb52a2a8ecfbde5c3`
+
 ### 0-build-audiofix-12g-20261221. Mode B Dolby DAP 杂音/无声根因定位、上游同步与 12 GiB RELEASE 重编（`Not run on hardware`）
 
 - **实机根因（只读读取 `fulltest-12g-20261221` 实机日志与 `ShengAudio` 共享控制页）**：
