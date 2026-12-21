@@ -2,6 +2,34 @@
 
 更新于：2026-12-21
 
+### 0-build-usbhostfix3-12g-20261221. `usbhostfix2` 实机回读、Apple Music 闷声定位与 `usbhostfix3` 构建打包（`Not run on hardware`）
+
+- **`usbhostfix2-12g-20261221` 实机验证结论（On hardware）**：
+  - `gHostRoleActive` 修复与 `DWC31 1.90*` quirks `0x1f` 生效（`role: r=20202 n=5->7 host_act=1 quirks=1f`、`gctl=101001`、`guctl1=231908`、`guctl=d034802`、`guctl3=1560c`、`sec: prog=24->40 dbEp0=24->42`、`smmu: gfsr=0 cb_fsr=400`）。
+  - **直插 SSD**（`p2=0x0e001663` 10 Gbps，`Connect=8 / EnumFail=8`）与**绿联拓展坞**（`USB20`: `5/5`，`USB30`: `15/15`，`AddrFail=2`，`00:49:48.119 -> .363` 仅 `244 ms`）均在 `SETUP` 阶段直接返回 **`ev1: type=32 slot=1 ep=1 cc=4 len=8`**（`0xe00002ed transaction error: 0 bytes transferred`）；拓展坞切换还出现一次 `powerOff: deadline passed` + `hardwareException 0x40` + `setPowerStateGated 0xe00002e9`。
+- **上游 / 参考仓查重**（按 `CLAUDE.md`）：
+  - `gh search prs --owner UniXNU 'dwc3'/'xhci'/'usb'/'audio'`、`UniXNU/QcomDwc3 #2`（`feat/usb-typec-orientation-altmode-sleep`，Draft 未上机）、`UniXNU/UniXNU-sheng #190`（配套 Draft 未上机）、`UniXNU/UniXNU-sheng #188`（Open 固定点 EQ）、`#205`/`#243`（Merged）；
+  - `TongHuaQWQ/macOS-ForUke` `drivers/QcomDwc3/QcomDwc3.cpp` & `docs/USB2-20261115.md`（Host+SS 开启 `GUSB3PIPECTL.SUSPENDENABLE` bit 17，Cliffs 使用 `lo_hi_writeq`，SM8550 注释 `write-64-hi-lo-quirk`）。关于 SM8550 `cc=4 len=8` 现成修复：查过 `UniXNU/*` PR 与 `macOS-ForUke` / 本地 git 历史，没有已验通方案。
+- **代码改动（本地提交，未推送远端）**：
+  - `UniXNU-sheng/drivers/QcomDwc3` 分支 `local/usb-host-fix-20261221` @ `1b391d5`（工作树 `/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomDwc3`）：
+    1. 修复 `GFLADJ` 诊断读取偏移（`0x530` → `0x630`），补充 `gsts`、`guctl2`、`ltssm` 与 `QSCRATCH`（`+0x08/+0x10/+0x14/+0x30`）；
+    2. 在 `serviceSecondaryInterrupts()` 中按时间顺序扫描 `ir1` 新消费事件（≤16 条），锁存首条/末条错误快照（`ff1:`/`lf1:`：16 B `SETUP` TRB、实时 `Slot`/`EP0` context、`p1`/`p2`），并导出 `ir0` 末条命令事件（`ev0:`）；
+    3. 默认 `usb-host-quirks` 升为 `0x3f`（启用 `bit5` `GUSB3PIPECTL.SUSPENDENABLE`）；新增 `usb-ss=0`（同一根 C 线强制降级 UTMI USB 2.0）与 `usb-host-quirks` `bit6`（`GFLADJ_30MHZ=0x20 | SDBND_SEL`）/ `bit7`（`XHCI_WRITE64` `lo-then-hi`），默认均关闭。
+- **构建与离线审计**（复用 `/Volumes/UniXNUBuild/sheng-macos27-usbhostfix-12g-20261221/`，`4m39s`，`BUILD_RC=0`）：
+  - 符号与字符串确认：`__Z19applyDwc3HostQuirksb`、`__ZL14readSlotDevCtxyj`、`_qcom_dwc3_format_diag`（`0xfffffff00c4177b0`）、`_unixnu_usb_diag`、`_native_stock_audio`、`_sheng_audio_probe`、`usb-host-quirks`、`usb-ss`、`qscr: cfg=`、`ev0: idx=`、`ff1`、`lf1`；
+  - `kernel_command_line_bytes=969`（无 `data-reset=`，含 `dp=3 gpu-acd=1 gpu-ifpc=1`），`payload.img` 剩 `62,668,800 B`，`theme = "oc-like"`，`gpuaddon` `35,526,712 B`（`NGPUADD2`），`uefi-sheng` `SHENG_RAM_GB=12`。
+- **独立更新包**（`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix3-12g-20261221/`，`SHA256SUMS.txt` **21/21 OK**，`1-Update-MacOS-Payloads-usbhostfix3-12g-20261221.bat` `6506 B` / CRLF `163` / `GPU_SIZE=35526712`）：
+  - `fastboot/boot-12gb.img`（`90,865,664 B`）：`5efaf875e9f9f91114e0d78008b666bf88dc1910e7059564dcbe282140d12221`
+  - `payload.img`（`268,435,456 B`）：`058fc053e2fa2cde44c5becb1587882f0c663b6fe84a1c8bc741eaf08f6575f9`
+  - `kernel.macho`（unsealed，`147,177,472 B`）：`2df7aa9e74034d21a4e1a7256018d677ae25e64a43cbbf8c77c41e527ef52672`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed，`147,177,472 B`）：`b77e89da73c653c6190fbd15c670bdb0942cef77939262864cfe430daf500f89`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,712 B`）：`1af54805d2ea4320cdcb9d8bde373def67ab474e41692722209975ad28d03f24`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`4f20cbb0ac88a086ad062e3081519277a41d1adf46c2869bb52a2a8ecfbde5c3`
+- **Apple Music 闷声定位（离线 ACDB / 代码审计，平板 SSH 当时 `Connection closed` 未核查 App 设置）**：
+  - `Forte_acdb_cal.acdb` `SG 0xb0000008`（DAP `0x4615`）默认无键值 CKV 的 `0x108eb` 20 段 GEQ 全为 `0.0 dB`，而 `0x108ea`（1ch：234/2250 Hz `+13.62 dB` → 13.9/19.7 kHz `-5.62/-17.69 dB`）与 `0x108ec`（4ch 同值：141–2250 Hz `-3.0..-7.44 dB` → 7.1–19.7 kHz `-11.25/-15.94/-17.50/-14.00/-10.00 dB`）均在 5 kHz 以上急剧滚降（PID 与 `dax-default.xml` 字段名映射待原厂 XML 核对）；
+  - `DAP_STABLE_VOLUME_OVERRIDES` 把原厂值为 `1` 的 `0x10738`（`deon`, `dea=5`）及 `0x108e5`（`miee`）等 7 个开关置 `0`；
+  - `mixer_paths_overlay_static.xml` 默认 `Fast Use Case Delta File = <AMP>-music.txt`（`Switch Enable = 1`），当前仅加载基础 `Protection` 系数（`Delta Select = 0`）；`TLH`/`BLH` 共用 `RX1/RX2 = (2,6)/(3,7)` 的 `RX2 slots 4..7` 仍待总线级验证。
+
 ### 0-build-usbhostfix2-12g-20261221. `usbhostfix` 实机回读与 `usbhostfix2`（`gHostRoleActive` 修复 + `DWC31 1.90*` Host quirks + `ir1`/`ep0` dump）构建打包（`Not run on hardware`）
 
 - **`usbhostfix-12g-20261221` 实机验证结论（On hardware）**：
