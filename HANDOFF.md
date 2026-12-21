@@ -10,7 +10,8 @@
     - 退休前：`t0=1:1000680/120000/400008/30841`（`SETUP` `GET_DESCRIPTOR(18)`, `IDT=1`, `Cycle=1`）、`t1=1:f8e34000/8/400012/10c05`（`DATA IN` `0x8f8e34000`, `18 B`, `Cycle=1`）、`t2=1:0/0/400000/1021`（`STATUS OUT`, `IOC=1`, `Cycle=1`）、`sl=1:8500000/20000/0/10000001`（`Speed=5`, `Port=2`, `SlotState=2`, `Addr=1`）、`e0=1:2/2000026/ea483c01/8`（`EP0` Halted）、`ev=ea483c00/8/4000008/1018001`（`cc=4 l=8`）；
     - 退休后 `ff1:` 才由 `AppleUSBXHCI::ioInterrupt()` 将 `t0/t1/t2` 的 `Cycle` 清为 `0`。
   - 另：`c0..c3` 全为 `type=39`（`MFINDEX Wrap Event`），挤掉了 `AddressDevice` 记录（若后续需 `usbhostfix5` 再过滤 `type!=39` 并核查 `SMMU ACTLR=0x301` 与 `cb_fsr=0x400`）。
-  - 待用户依次运行包内免重编脚本对照：`10-Set-USB-SS0-Q0.bat`（`usb-ss=0 quirks=0x0`，含 `st1:`）→ `11-Set-USB-SS0-Q20F.bat` → `12-Set-USB-SS1-Q190F.bat` → `13-Set-USB-SS1-Q40F.bat`；同时待反馈 `audiofix2`（`speaker_landscape`）听感与最大音量。
+  - **主观听感反馈（On hardware，`audiofix2` `speaker_landscape`）**：相比 `speaker_spatializer_270`（明显发闷），切到 `speaker_landscape` 后变为「**有点重音的感觉，背景音不是很清晰，还有一点点闷**」。对应原因：① `0x108ec` `47 Hz` 陡增 `+28.50 dB`（`-30.00 -> -1.50 dB`）且 `0x10732` `virtual-bass-blend-linear-gain` 由 `-6` 升至 `9` 造成低频掩蔽；② `0x1075b` `bass-mbdrc-tuning` 末 3 段阈值由 `-368`（`-23 dB`）降至 `-976/-960/-992`（`-61 dB`）；③ `speaker_landscape` 在 `9–19.69 kHz` 仍大幅滚降（`-11.50/-7.50/-8.25/-4.00 dB`）且 `Profile 2 Music` 的 `ieq-enable`/`ieq-amount`（疑似 `0x108e9`/`0x1076a`）尚未核实开启；④ `TLH`/`BLH` 高音功放 `RX2 slots 6/7` 仍未总线实测确认有清亮高频输出。待外置盘插回且测完 USB `10..13` 脚本后，核实 PID 语义并制定去重音/提清晰度对照。
+  - 待用户依次运行包内免重编脚本对照：`10-Set-USB-SS0-Q0.bat`（`usb-ss=0 quirks=0x0`，含 `st1:`）→ `11-Set-USB-SS0-Q20F.bat` → `12-Set-USB-SS1-Q190F.bat` → `13-Set-USB-SS1-Q40F.bat`。
 
 - **代码改动（本地提交，未推送远端；仓库零私有调音字节）**：
   - `UniXNU-sheng` `main` @ `a039fac`（保留 `a4dbfae` 及 9 个本地根卷策略文件未动）：
