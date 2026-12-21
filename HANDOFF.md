@@ -27,9 +27,14 @@
   - `EFI/UniXNU/Payloads/kernel.macho`（sealed，`147,177,472 B`）：`62ac5c940f07c3a68489747ddf72ccdc3d770546df08a03e746ad812cb84c744`
   - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,712 B`）：`1af54805d2ea4320cdcb9d8bde373def67ab474e41692722209975ad28d03f24`
   - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`4f20cbb0ac88a086ad062e3081519277a41d1adf46c2869bb52a2a8ecfbde5c3`
-- **Apple Music 闷声方案 2 检索状态（待用户输入原厂文件）**：
-  - 已检索本机磁盘、仓库与 GitHub（`gh search code`）：**未找到** `sheng` 的 `odm/etc/dolby/dax-default.xml` 或 `vendor/firmware/*-music.txt`（GitHub 仅见 `elish`/`enuma` 的 `proprietary-files.txt` 引用）。
-  - 仓库内现有参考：[ShengStockFallbackEq.h](UniXNU-sheng/package/ShengStockFallbackEq.h)（仅用于无 manifest 的 legacy I2S 旁路，不走 Mode B AudioReach），内含源自 `sheng` `dax-default.xml` `speaker_landscape` 的 7 段 48 kHz Q5.27 biquad 拟合（`HP 42 Hz`、`PK 210 Hz +1.5 dB`、`PK 500 Hz -6.2 dB`、`PK 2250 Hz +2.5 dB`、`PK 4688 Hz -2.4 dB`、`PK 9000 Hz -5.5 dB`、`HS 8200 Hz -7.2 dB`，`-2.16 dB` pre-gain）。待用户从自有 `sheng` HyperOS ROM 提取 `odm/etc/dolby/dax-default.xml`（及可选 `vendor/firmware/*-music.txt`）放入 `/Volumes/UniXNUBuild/stock-audio-sheng/` 后再对齐实现，或改选方案 1（`deon=1` 单变量对照）。
+- **Apple Music 闷声方案 2 定位突破（已从本机 `OS3.0.305.0.WNXMIXM` `super.img` 提取 `dax-default.xml`，确认根因）**：
+  - 在 `/Volumes/12873/sharkywoa_work/rom_305/sheng_global_images_OS3.0.305.0.WNXMIXM_16.0/images/super.img` 的 `odm_a` / `vendor_a`（均为 `erofs`）中直接提取出官方 `dax-default.xml` 及配套 XML 到 `/Volumes/UniXNUBuild/stock-audio-sheng/dolby-ref/`（临时 `odm_a.img`/`vendor_a.img` 已清理；确认 `odm_a:/etc/acdbdata/Forte/Forte_acdb_cal.acdb` `d9c2b9bf...` 与 `mixer_paths_overlay_static.xml` `a663f9ae...` 均与 `stock-audio-sheng/` 字节一致，且 `odm_a:/firmware` 与 `vendor_a:/firmware` 下无 `*-music.txt`）：
+    - `odm/dax-default.xml`（`71d429f7...`，`DAP MOBILE v2.0`, `format 3.6.0`, 4ch）
+    - `vendor/dax-default.xml`（`7c1c8e15...`，`DAP MOBILE v1.9`, 2ch）
+  - **字节级证实根因**：当前 `Forte_acdb_cal.acdb` 默认 CKV 烘焙的是 **`speaker_spatializer_270`**（四组扬声器曲线中最暗的一组），而非横屏正常立体声的 **`speaker_landscape`**！7 个 PID 与 `speaker_spatializer_270` 精确一致：
+    - `0x108ec`（`audio-optimizer-bands`，408 B，**主因**）：`270` 相比 `speaker_landscape` 在 `47 Hz` 低 `28.50 dB`（`-30.00` vs `-1.50`）、`2250 Hz` 低 `5.50 dB`（`-3.50` vs `+2.00`）、`3750 Hz` 低 **`9.81 dB`**（`-9.69` vs `+0.12`）、`5813 Hz` 低 `7.56 dB`（`-7.94` vs `-0.38`）、`11250 Hz` 低 **`10.00 dB`**（`-17.50` vs `-7.50`）、`19688 Hz` 低 `6.00 dB`（`-10.00` vs `-4.00`）；`speaker_landscape` 也与 `ShengStockFallbackEq.h` 7 段拟合独立吻合。
+    - `0x1074f`（`regulator-sibilance-suppress-amounts`）、`0x108f5`（`regulator-tuning`，8 频段不同）、`0x108f6`（`regulator-stress-amount`：`(4,240,240,96,96)` vs `(4,170,170,166,166)`）、`0x1075b`（`bass-mbdrc-tuning`）、`0x108ef`（`bass-enhancer-boost`：`192` vs `31`）、`0x10732`（`virtual-bass-blend-linear-gain`：`-6` vs `9`）。
+  - `0x108ea` 与 XML `ieq_preset=2 (balanced)` 完全一致；`0x10750`（`241` vs `240`）、`0x1075c`（`13` vs `0`）、`0x10739`（`5` vs `6`）及疑似 `ieq-enable`/`ieq-amount`（`0x108e9=0`/`0x1076a=6`）尚未从二进制符号核实字段名，后续修复先不动它们，待用户确认是单出 `audiofix2-12g` 还是与 `usbhostfix4` 合并打包后，再成套将上述 7 个已证实 PID 切至 `speaker_landscape`（`0x108ec` 须与 `0x1074f`/`0x108f5`/`0x108f6`/`0x1075b` 同步切换）。
 
 ### 0-build-usbhostfix3-12g-20261221. `usbhostfix2` 实机回读、Apple Music 闷声定位与 `usbhostfix3` 构建打包（`Not run on hardware`）
 
