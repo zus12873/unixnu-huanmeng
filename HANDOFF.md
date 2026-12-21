@@ -1,6 +1,33 @@
 # Handoff：小米平板 6S Pro（sheng）上的 macOS 27.3
 
-更新于：2026-12-21
+更新于：2026-12-22
+
+### 0-build-usbhostfix8-audiofix5-12g-20261222. `usbhostfix7 + audiofix4` 实机回读与 `usbhostfix8`（自适应微秒 `ir1` 轮询 + 可选 `usb-max-intrs1=1` + UCSI 热插拔恢复）+ `audiofix5`（回退 12 月 4 日纯原厂 Mode B Dolby + HAL 时间线 `out_epoch` 静音修复）构建打包（`Not run on hardware`）
+
+- **`usbhostfix7-audiofix4` 实机回读（On hardware）**：
+  - **USB 3.0 冷启动认盘 PASS**：`14-Restore-USB-Test-Args.bat` 去掉 `usb-ss=0` 后，插着三星 `PSSD T7 Touch` 冷启动，`ss_en=1`、`p2=0x0e001203`（稳在 U0）、`u3=1/0/1`、`Device Speed = 3`（SuperSpeed），反插方向 `rev=1` 亦正常识别 `/dev/disk8`（`WININSTALL`、`12873`、`TM-Backup`）并自动挂载 `/Volumes/TM-Backup`；证实 `usbhostfix7` 的 USB 3.0 链路本身无问题。
+  - **定位出的 2 项 USB 残余问题**：① `ir1` 仍为固定 `4 ms` 轮询（`polls=12302, prog=5549`），IOPS 受限于 ~83 导致挂载缓慢及 FAT32 `WININSTALL` 触发 FSKit 20 s 超时；② 热插拔拔插换面时 `QcomUcsi` 读到 `cci=0x10000000`（`kUcsiCciBusy`）并立即触发 `CANCEL`，超时 250 轮后跌入终态 `state=0x0c (kUcsiFailed)`（`ucsi=110000c/200b0000/10000000/10006`），永久丢弃后续 `kUcsiOpNotify`，导致角色卡死在旧 DFP 状态且 `xhci=0` 不启动。
+  - **音频（`audiofix4`）**：`dax_clarity="balanced-clear"` 听感仍发闷，用户确认早期好听的版本为 **12 月 4–8 日纯原厂 Mode B Dolby**（非 12 月 20 日 legacy fallback EQ 版本）；同时播放中触发 `ShengAudioPlugIn.c:836`（`out_written < out_consumed` 约 21.6 ms）全帧判迟到丢弃静音，根因是 `AudioProbe.cpp` 重启/重锚定输出后 HAL 的 `gZeroOrigin` 停留在旧 `StartIO` 时间线。
+- **代码改动（本地提交，未推送远端；零 AI 署名）**：
+  - `QcomDwc3` `local/usb-host-fix-20261221 @ ced84ff`（`/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomDwc3`）：
+    1. `QcomDwc3Xhci` 自适应微秒 `ir1` 轮询：`serviceSecondaryInterrupts()` 单次唤醒最多连续排空 16 轮事件，`secondaryTimerAction()` 在 `ir1` 有进展或 `ringDoorbell()` 活跃后 20 ms 窗口内以 `100 µs`（`setTimeoutUS(100)`）轮询，空闲 ≥ 20 ms 回落 `4 ms`；`kern.unixnu_usb_diag` `sec:` 新增 `mi1=`/`fast=`/`drain=` 统计；
+    2. `XHCI_READ32` + 可选 `usb-max-intrs1=1` 启动参数（默认关闭）：置 1 时将 `HCSPARAMS1 (0x04)` `MaxIntrs` 钳位为 1 并跳过次级轮询定时器，供实机验证 AppleUSBXHCI 全量走硬件中断 0；
+    3. `QcomUcsi.h` + `tests/ucsi_host.cpp`：运行态（`u->ready`）遇 `CCI_BUSY` 增加 50 轮（1 s）宽限轮询窗口后再升级 `CANCEL`；运行态超时改为有界 `PPM_RESET` 自动恢复（最多 3 次连续重试，回到 `kUcsiReady` 清零）；即便进入 `kUcsiFailed`，收到新 `kUcsiOpNotify` 热插拔通知时仍可重启至 `kUcsiFirstRead` 复活。
+  - `UniXNU-sheng` `main @ 6dd7b4b`（本地 9 个根卷策略文件保持原状未动）：
+    1. `scripts/usb-xhci-26C5035r.json`：反汇编实证 `26C5035r` kernelcache `slot 418`（`0xfffffe000b46c760`, `bti c; add x0, x1, w2, uxtw; b ...`, PAC `0xf0a1`）为 `XHCI_READ32`，以 `gen-board-abi.py` 计算并暴露 `opaque418_115797(void *, uint32_t)`；
+    2. `package/ShengAudioAbi.h`、`package/AudioProbe.cpp`、`hal/ShengAudioPlugIn.c`、`package/tests/audio_hal_host.c`：新增共享输出时间线代数 `out_epoch`（`startOutput()` 与 `syncPlayback()` 重锚定时递增），HAL 在 `GetZeroTimeStamp()` 检测 `out_epoch` 变化即重锁 `gZeroOrigin` 并递增 `gZeroSeed`；`DoIOOperation()` 遇整块迟到（`dropped == frames`）继续拒写防鬼影回声并同步递增 `gZeroSeed` 促使 `coreaudiod` 立即重同步。
+    3. 音频调音回退至 12 月 4 日纯原厂 Mode B：使用 `/Volumes/UniXNUBuild/stock-audio-sheng/manifest.json`（`21bd3e10...`），零 `dax_*` 覆盖，仅保留 7 项 `DAP_STABLE_VOLUME_OVERRIDES` 防音量抽吸开关；经审查 `7ed4a70` 的 `CS35_VBST_CTL_2` `LIM_EN=0`、`CS35_AMP_GAIN_ZC`、`CS35_AMP_HPF_EN` 仅作用于防爆音与去直流（legacy EQ 与高音 `-6 dB` 仅在 `!gAudio.stockGraphs` 生效），予以保留。
+- **验证与离线二进制审计（`4m41s`，`BUILD_RC=0`，`release-build-fix8-audiofix5.log`）**：
+  - 主机单测：`ucsi_host.cpp`（9 项用例，`-Wall -Wextra -Werror`）PASS、`check-audio-enhancement-host.py`（含 `audio_hal` 新增 `out_epoch` 与迟到重同步用例）PASS、`check-stock-import-host.py` **19/19 OK**、`check-audio-stock-host.py` **321 + 59559 PASS**、`check-audio-lifecycle-host.py` **26635 PASS**、`check-cs35l43-host.py` **1073 PASS**、`check-log-formats.py` **156 PASS**；
+  - 离线二进制审计：`OriginalUsbXhciABI.h` 确认 `#define XHCI_READ32 opaque418_115797` 与 `#define XHCI_WRITE32 opaque420_100041`；`QcomDwc3.o` 确认 `__ZN12QcomDwc3Xhci16opaque418_115797EPvj` 与 `__ZN12QcomDwc3Xhci16opaque420_100041EPvjj`；`kernel.macho` 确认 `usb-max-intrs1` 与 `sec: hook=%u att=%u mi1=%u polls=%u fast=%u drain=%u`；`stock-audio.json` 确认 `dax_tuning=None`/`dax_profile=None`/`dax_clarity=None`/`dax_overrides={}` 且 7 项 `dap_overrides` 全 `0`（`calibration_blocks=162`, `calibration_bytes=7224`）；`ShengAudio.driver` 重新签名（CDHash `f0441818f439f74ace584977a99db9863a963697`）；`kernel.macho.gpuaddon` `35,526,784 B`（`NGPUADD2`，6/6 CoreFP `.so` 齐全）；`payload.img` 77% 已用（剩 `61,200 KiB`），`theme = "oc-like"`，默认 `xnu` 条目无 `data-reset=`，固件带 `-D SHENG_RAM_GB=12`。
+- **独立更新包**（`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix8-audiofix5-12g-20261222/`，`SHA256SUMS.txt` **28/28 OK**，全部 `.bat`/`.ps1` 严格 CRLF）：
+  - 更新脚本：`1-Update-MacOS-Payloads-usbhostfix8-audiofix5-12g-20261222.bat`（`GPU_SIZE=35526784`）+ `README-USBHOSTFIX8-AUDIOFIX5-12G.txt`
+  - `fastboot/boot-12gb.img`（`90,865,664 B`）：`b69a0f1999b6dab7c2bb77e7d55c7f1ce040aceb00e6cadd6b961f26dc5b2e75`
+  - `payload.img`（`268,435,456 B`）：`ddcbed8dbc57af95f4d2210c80bf0d70dfc558a25e7185858dbacb47f869d73d`
+  - `kernel.macho`（unsealed，`147,177,472 B`）：`d9a9d184eea1893787c700857a5e31131bfd6fd58a2ff4001fe07fa48ae3713b`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed，`147,177,472 B`）：`b7d136a31ee504484a9fc73b144b2c85e13ee613a7ac4c07e832ae7ee2dcf654`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,784 B`）：`9c877651c80e7227a61359ce99eb2febfa24068011338d06b0f97ff5109fc0ac`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`2fc25f83f3a3292ebe345427895e9da44dec3640f41159338543e74e001db132`
 
 ### 0-build-usbhostfix7-audiofix4-12g-20261221. `usbhostfix6` 实机回读与 `usbhostfix7`（`XHCI_WRITE32` U3 拦截 + IOPM 锁活）+ `audiofix4`（`balanced-clear` 去闷）构建打包（`Not run on hardware`）
 
