@@ -2,6 +2,34 @@
 
 更新于：2026-12-21
 
+### 0-build-audiofix-12g-20261221. Mode B Dolby DAP 杂音/无声根因定位、上游同步与 12 GiB RELEASE 重编（`Not run on hardware`）
+
+- **实机根因（只读读取 `fulltest-12g-20261221` 实机日志与 `ShengAudio` 共享控制页）**：
+  - Mode B Dolby DAP 硬件与链路本身正常：`[audio-stock] staged=1 dap=0x4615 default=1`、`ShengAudioFault.magic=0x0`、`state=0x4`、`mix_peak=32767`、`volume_milli=375`、`ticks_per_frame_q32=0x1f400000000`；`MusicBridge` + `unixnu-corefp-helper`（6/6 `.so`，`kd_fps_decrypt=ready`，`KSM CKC OK` ×2/轮）与 `als=2` 下 Wi-Fi（`st=17 err=0`）均正常。
+  - **真凶**：`UniXNU-sheng#243`（`92b72c2`）在 macOS 下将默认时序改为 `1 ms` 周期（48 帧）/ `inFlight=2` / `lead=6 ms`（288 帧）/ `in_lead=5 ms`（240 帧）/ `zero_period_frames=8192`，未针对 Mode B 区分。实测 29 模块 Dolby DAP 稳态管线延迟 `base_lead=1724` 帧（35.9 ms），`drift=-423..+431` 帧越过 `driftLimit()=384` 帧触发 `play_resyncs=9403/121263`（约 77 次/秒爆音杂音）；CoreAudio `ahead_min=575` 帧落后于 `out_consumed` 导致 `late_drops=2,070,528/5,095,936`（40.6% 丢帧）、`out_late=43,140/121,263`（35.6% 静音周期）、`out_holes=124`；同时麦克风 `capture: st=-12 status=2 asked=3 back=1 bytes=96`（1 ms 采集被 DSP 拒收，`InputReady` 未置位）。
+  - 查过上游有无现成修复：**查过，没有**（核查范围：`UniXNU/UniXNU-sheng` `4c68819..358df51`、全部 open PR 含 `#188`、全部近期 issues 含 `#256` 及 `#182`/`#243` 评论，`UniXNU/UniXNU` `c0748a38..733ec93c`，`UniXNU/uefi-sheng` `39e7a6ea..f8cd5789`，`UniXNU/LLM-Docs`，`gh search prs/issues --owner UniXNU`，`rponeawa`，`CrossDarwin`）。
+- **代码修复与上游同步（均先打 `backup/pre-audiofix-20261221`；未推送任何远端）**：
+  - `UniXNU` `main`：`7b998687`（rebase 到 `upstream/main 733ec93c` 含 `#409`/`#411`，丢弃重复的 `e44d606e` 及中间旧 `NativeMetal` bump，保留 `NativeMetal @ 3093b23` 与 `-fmacro-prefix-map`）；
+  - `UniXNU-sheng` `main`：`55f8025`（rebase 到 `upstream/main 358df51` 含 `#263`–`#266`，`QcomCamera @ e84684d`；新增 `defaultAudioTiming(native_stock_audio.available != 0)`：Mode B 保持 `10 ms / 4 / 300 ms / 20 ms`，非 Mode B macOS 保持 `1 / 2 / 6 / 5`，保留 `audio-*` 启动参数覆盖；在 `check-audio-lifecycle-host.py` 补充 `XNU_TARGET_OS_OSX=0/1` `static_assert` 检查）；
+  - `Ath12kWifi`（`/Volumes/UniXNUBuild/fulltest-deps-20261221/Ath12kWifi`）：`3c88f01`（在 `#24`/`#25` 基础上合入 `#26` `40fce60` 解决 `eff_slot_*` 与 `sta_busy`/`has_tx_data` 冲突）；
+  - `QcomIris`（`/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomIris`）：沿用 `3a17f47`（`#4`）；
+  - `uefi-sheng` `sheng`：`259f92d7`（rebase 到 `upstream/sheng f8cd5789` 含 `#15` 不再持久化 bootloader SDAM 标记）。
+- **验证结果**：
+  - 宿主单测：`check-audio-lifecycle-host.py`（26635 + `defaultAudioTiming` OSX=0/1）、`check-audio-stock-host.py`（321 + 59559）、`check-audioreach-host.py`（5787）、`check-audio-mic-host.py`、`check-cs35l43-host.py`（1073）、`check-log-formats.py`（156）、`check-stock-build-host.py`、`check-bluetooth-sleep-policy-host.py`（29×2）、`check-thermal-policy-host.py`、`Ath12kWifi`（`test-awdl-proto.py` 1152、`test-p2p-awdl.py` 761、`test-mainline-runtime.py` 3849/3849）全部 **PASS**。
+  - **独立 PR 工作树与本地门禁**：`UniXNU-sheng-pr-stock-audio-defaults`（分支 `fix/stock-audio-macos-defaults @ 2f71bdb`，代码提交 `6ad74ea7f0deeb9ee7aa3703c6d3bc10bedaf37b` + `porting.toml` 更新 `audio`/`usb`/`diagnostics`）已通过 `./scripts/pr-ci-gate.sh`（`porting-record.py check` 19 区域 OK，WSL Docker CI `RUN #20 hygiene` `0.69s`、`RUN #21 unixnu-sheng-porting-record` `0.83s`、`RUN #22 unixnu-sheng-host` `22.35s` 全部 **PASSED**）；**尚未推送或开 PR**，待实机验证通过及用户明确授权后再推并同步 `UniXNU/LLM-Docs`。
+- **离线二进制审计（`/Volumes/UniXNUBuild/sheng-macos27-audiofix-12g-20261221/`，`7m35s` exit `0`）**：
+  - `_native_stock_audio @ 0xfffffff007eee008 (__DATA_CONST)`：`available=1`、`contains dap_iid 0x4615: True`；
+  - `AudioProbe.o` `_sheng_audio_probe` 反汇编（`0x3dc..0x420`）确认按 `_native_stock_audio.available` `csel` 选择 `(10, 4, 300, 20)` vs `(1, 2, 6, 5)`，且保留 `PE_parse_boot_argn` 覆盖；
+  - `kernel.macho.gpuaddon`（`35,525,360 B`）：6/6 CoreFP `.so` 命中；符号含 `_sheng_wifi_awdl_radio_power`（`#264`）、`_native_stock_audio`、`_sheng_audio_probe`；`uefi-sheng` `DSHENG_12GB_MEMORY_MAP=1` 命中 266 个构建文件（`8GB` 为 0）；`payload.img` 77% 已用（剩 `60 MiB`），`theme = "oc-like"`。
+- **更新包（`/Volumes/12873/sharkywoa_work/macos-27-stage-audiofix-12g-20261221/`，`SHA256SUMS.txt` 21/21 OK）**：
+  - 已刷过 `fulltest-12g-20261221` 的用户只需以管理员运行 `1-Update-MacOS-Payloads-audiofix-12g-20261221.bat`，无需改动 `unixnu.toml`；可选刷入 `fastboot/boot-12gb.img` 以带入 `uefi-sheng#15`。
+  - `fastboot/boot-12gb.img`（`90,873,856 B`）：`8e2eb970b6d6cf9b9bca38fd663ce94d5cd5a18a38fa044a4e0273f9a0278a5d`
+  - `payload.img`（`268,435,456 B`）：`428a72795ca6b976553bad70b452d2827c541c567cf06211e8f50c61d212b294`
+  - `kernel.macho`（unsealed）：`c3831f451aa639b21687c193ce46f03f09344892a7b01f319a06c8ddd95db822`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed）：`b4c2e15e2b58a6c1809559d6541e8116afa2657468a42bb06ea2cb8e1fbebacc`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,525,360 B`）：`318181711e5120b8c91e2d27824df5817a020db7db11efb939399e2c0cc151b4`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`a0c153fd6b798446863bc6425d65cc9e1d85b2cb28243bb65e7b32862ae78780`
+
 ### 0-build-fulltest-12g-20261221. 完整版 12 GiB RELEASE（Mode B Dolby DAP + 6/6 CoreFP `.so` + `oc-like` + Open PR 合集，`Not run on hardware`）
 
 - **回答并补齐的问题**：
