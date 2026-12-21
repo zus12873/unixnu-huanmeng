@@ -2,6 +2,35 @@
 
 更新于：2026-12-21
 
+### 0-build-usbhostfix4-12g-20261221. `usbhostfix3` 全矩阵实机回读、Audio 方案 2 检索与 `usbhostfix4` 构建打包（`Not run on hardware`）
+
+- **`usbhostfix3-12g-20261221` 实机验证矩阵（On hardware，直插 SSD）**：
+  - `quirks=0x3f`、`usb-ss=1`、`lohi=0`（默认）：`role: host_act=1 quirks=3f`、`gfladj=8c80c8a0`（偏移已修至 `0x630`）、`qscr: cfg=4 hs=0 hsc=0 ss=0`、`u3pipe=30e1002`（`SUSPENDENABLE=1`）、`sec: prog=16 db=130/16`；`ff1:`/`lf1:` 抓到合法 `GET_DESCRIPTOR(18)` `SETUP` TRB（`trb=1:1000680/120000/400008/30840`、`sl=1:8500000/20000/0/10000001`、`e0=1:2/2000026/...`、`cc=4 l=8`）。注：当时 TRB 在 `ioInterrupt()` 退休后读取，`Cycle=0` 需由 `usbhostfix4` `pf1:` 在退休前抓取核实。
+  - `quirks=0x3f`、`usb-ss=0`、`lohi=0`（同线强降 UTMI USB 2.0）：`AddressDevice` 成功（`ev0: idx=10 type=33 slot=1 cc=1`、`ep0: st=1 type=4 mps=64 cerr=3 deq=8ebd8bc00`、`p1=e000e63`、`qscr: cfg=d hs=0 hsc=0 ss=0`），但紧接 `EP0` 传输挂死：`sec: prog=0 db=679/85`（5 s `0xe00002d6` 超时与 `Stop Endpoint` 超时）。
+  - `quirks=0xbf`、`usb-ss=1`、`lohi=1`（`XHCI_WRITE64` `lo-then-hi`）：仍报 `0xe00002ed (transaction error: 0 bytes transferred)`（`db=65/8`、`prog=8`），彻底排除 64 位寄存器写序差异。
+  - **跨仓核查结果**：查过 `UniXNU/QcomDwc3`、`UniXNU/UniXNU`、`UniXNU/UniXNU-sheng`、`TongHuaQWQ/macOS-ForUke`、`breezeczz/UniXNU-caihong`、`zhangxucheng018/UniXNU-iceland`（及本地 git 历史），目前公开仓没有已验通的 `QcomDwc3Xhci` 脱机 Host 外设枚举方案。
+- **`usbhostfix4-12g-20261221` 代码改动（本地提交，未推送远端）**：
+  - `QcomDwc3` 分支 `local/usb-host-fix-20261221` @ `c691fb1`（工作树 `/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomDwc3`；在 `b9ae059` 上将 `hostQuirksMask()` 移至 `repeater()` 之前修复编译）：
+    1. 默认 `usb-host-quirks` 由 `0x3f` 改为 `0x0f`（移除仅适用于 `DWC31 1.70a..1.80a` 的 `bit4` `GUCTL3.USB20_RETRY_DISABLE`，以及已实测排除的 `bit5` `GUSB3PIPECTL.SUSPENDENABLE`）；
+    2. 新增 `ioInterrupt()` 退休前 `ir1` 失败抓取 `pf1:`（含 `t0`/`t1`/`t2` SETUP+DATA+STATUS TRB）、`usb-ss=0` 卡死快照 `st1:`、以及末 4 条 `ir0` 命令事件及命令 TRB（`c0..c3:`）；
+    3. 新增免重编实验位：`bit8 (0x100)` `GUSB3PIPECTL.DISRXDETINP3 | LFPSFILT`、`bit9 (0x200)` SM8550 DT eUSB2 repeater Host 参数（`0x51=0x07, 0x54=0x03, 0x57=0x03, 0x53=0x06`）、`bit10 (0x400)` `GCTL.U2RSTECN` + `GUCTL1.TX_IPGAP_LINECHECK_DIS | RESUME_OPMODE_HS_HOST`、`bit11 (0x800)` 清 `GSBUSCFG0` `REQINFO`（`0x2222000e -> 0xe`）、`bit12 (0x1000)` 切 Host 时 `GUSB2PHYCFG`/`GUSB3PIPECTL` `PHYSOFTRST`（10 ms）。
+  - `UniXNU-sheng` `main` @ `a4dbfae`（`package/BootDiagExport.c`）：`kern.unixnu_usb_diag` 缓冲区从 `2048 B` 扩至 `4096 B`（本地 9 个根卷策略文件保持原状未动）。
+- **构建与离线审计（复用 `/Volumes/UniXNUBuild/sheng-macos27-usbhostfix-12g-20261221/`，`BUILD_RC=0`）**：
+  - 符号与字符串确认：`__Z19applyDwc3HostQuirksb`、`__ZL13readTrbChain3yR12XhciFailSnap`、`_qcom_dwc3_format_diag`（`0xfffffff00c417890`）、`_unixnu_usb_diag`、`_native_stock_audio`、`_sheng_audio_probe`、`pf1`、`ff1`、`lf1`、`st1`、`t0=%u:`、`c%u: i=%u`、`usb-host-quirks`、`usb-ss`；
+  - `payload.img` 9 文件（`204,685,596 B` 已用，`62,668,800 B` 空闲），`theme = "oc-like"`，`gpuaddon` `NGPUADD2` `35,526,712 B`，`uefi-sheng` `SHENG_RAM_GB=12`，无 `data-reset=`。
+- **独立更新包**（`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix4-12g-20261221/`，`SHA256SUMS.txt` **27/27 OK**）：
+  - `1-Update-MacOS-Payloads-usbhostfix4-12g-20261221.bat`（默认 `usb-ss=1, quirks=0x0f`；若仍留有 `0xbf` 需先运行 `14-Restore-USB-Test-Args.bat`）
+  - 一键切换脚本（均按 `<= 995 B` 模拟校验）：`10-Set-USB-SS0-Q0.bat`（`usb-ss=0 usb-host-quirks=0x0`，`995 / 995`）、`11-Set-USB-SS0-Q20F.bat`（`usb-ss=0 usb-host-quirks=0x20f`，`991 / 995`）、`12-Set-USB-SS1-Q190F.bat`（`usb-host-quirks=0x190f`，`989 / 995`）、`13-Set-USB-SS1-Q40F.bat`（`usb-host-quirks=0x40f`，`988 / 995`）、`14-Restore-USB-Test-Args.bat`、`update-usb-test-args.ps1`、`README-USBHOSTFIX4-12G.txt`
+  - `fastboot/boot-12gb.img`（`90,869,760 B`）：`664e27ce2819830774b1e089f7a7bcd84abff095efcbd6a8d55534dc4e80ea2e`
+  - `payload.img`（`268,435,456 B`）：`195ee23a0e19c23476347e37a9049d18d41a0eb9332a4589964626636418bcea`
+  - `kernel.macho`（unsealed，`147,177,472 B`）：`e8301e744f11fb5f8b9318bcad506c14ebb1956f607e52dc9e811aa834513145`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed，`147,177,472 B`）：`62ac5c940f07c3a68489747ddf72ccdc3d770546df08a03e746ad812cb84c744`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,712 B`）：`1af54805d2ea4320cdcb9d8bde373def67ab474e41692722209975ad28d03f24`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`4f20cbb0ac88a086ad062e3081519277a41d1adf46c2869bb52a2a8ecfbde5c3`
+- **Apple Music 闷声方案 2 检索状态（待用户输入原厂文件）**：
+  - 已检索本机磁盘、仓库与 GitHub（`gh search code`）：**未找到** `sheng` 的 `odm/etc/dolby/dax-default.xml` 或 `vendor/firmware/*-music.txt`（GitHub 仅见 `elish`/`enuma` 的 `proprietary-files.txt` 引用）。
+  - 仓库内现有参考：[ShengStockFallbackEq.h](UniXNU-sheng/package/ShengStockFallbackEq.h)（仅用于无 manifest 的 legacy I2S 旁路，不走 Mode B AudioReach），内含源自 `sheng` `dax-default.xml` `speaker_landscape` 的 7 段 48 kHz Q5.27 biquad 拟合（`HP 42 Hz`、`PK 210 Hz +1.5 dB`、`PK 500 Hz -6.2 dB`、`PK 2250 Hz +2.5 dB`、`PK 4688 Hz -2.4 dB`、`PK 9000 Hz -5.5 dB`、`HS 8200 Hz -7.2 dB`，`-2.16 dB` pre-gain）。待用户从自有 `sheng` HyperOS ROM 提取 `odm/etc/dolby/dax-default.xml`（及可选 `vendor/firmware/*-music.txt`）放入 `/Volumes/UniXNUBuild/stock-audio-sheng/` 后再对齐实现，或改选方案 1（`deon=1` 单变量对照）。
+
 ### 0-build-usbhostfix3-12g-20261221. `usbhostfix2` 实机回读、Apple Music 闷声定位与 `usbhostfix3` 构建打包（`Not run on hardware`）
 
 - **`usbhostfix2-12g-20261221` 实机验证结论（On hardware）**：
