@@ -2,6 +2,30 @@
 
 更新于：2026-12-21
 
+### 0-build-usbhostfix5-audiofix3-12g-20261221. 合并包：`usbhostfix5`（对齐 Windows 11 SM8550 Host 序列）+ `audiofix3`（原厂 `Profile 2 Music + speaker_landscape`）（`Not run on hardware`）
+
+- **跨仓与同机对照审查结论**：
+  - 逐寄存器核对同机实测直插认盘的 Windows 11 冷启动驱动（`sharkywoa-sheng-adaptive/UEFI-sheng/Drivers/ShengPcie0Dxe/ShengPcie0Dxe.c`）与 `QcomDwc3.cpp`，确认 `QcomEusb2Phy.h`/`QcomQmpUsb3.h`/`PS5169` 查表常量 100% 一致，真正差异在于 3 点：① 未映射 `0x0A60D000..0x0A60DFFF` 且未置位 **`DWC3_LLUCTL (0x0A60D024) BIT(10) FORCE_GEN1`**（5 Gbps 规格限制，导致 SSD 以 10 Gbps Gen 2 建链并在 `SETUP` 报 `cc=4 l=8`）；② `PM8550B` `F_CLK_19P2M_EN=0x40` 与 `GCC 0x12000` + `eUSB2 PHY` 重初始化顺序相反，且切 Host 缺少同步三复位（`CORESOFTRESET + U2/U3 PHYSOFTRST`，50 ms/50 ms）、`GCC 0x50004` 释放、`UX_EXIT_PX` 清零及 `USBSTS.CNR==0` 等待（导致 `usb-ss=0` `GET_DESCRIPTOR(18)` `prog=0` 挂死）；③ 缺少绕过 `AppleUSBXDCI` 的冷启动纯 Host 隔离开关（`usb-host-only=1`）。
+  - 查过 `UniXNU/QcomDwc3` PR `#2`（`feat/usb-typec-orientation-altmode-sleep`，Draft 未上机）与 `macOS-ForUke`：**没有**上述 `FORCE_GEN1` / `eUSB2` 顺序 / `CORESOFTRESET+PHYSOFTRST` / `CNR` 修复。
+  - 从官方 `OS3.0.305.0.WNXMIXM` `super.img` `vendor_a:/lib64/soundfx/libhwdap.so` 实证完整 83 项 Dolby DAP 4CC↔PID 映射，确认 `Profile 2 Music` 独有开关为 `0x10743`（`ieon` `0->1`）、`0x1076a`（`iea` `6->9`）、`0x10757`（`vmb` `0->16`）、`0x10750`（`dplp` `241->240`）、`0x1075c`（`svsb` `13->0`）、`0x10739`（`dea` `5->6`），且 `0x108e9` 为 `mave`（非 `ieon`）；与 `DAP_STABLE_VOLUME_OVERRIDES`（7 项 `0` 防抽吸）完全正交。
+- **代码改动（本地提交，未推送远端；零 AI 署名）**：
+  - `QcomDwc3` 分支 `local/usb-host-fix-20261221` @ `a997c4a`（`/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomDwc3`）：
+    1. 扩大 `gGlobals` 映射至 `0x2000`（`0x0A60C000..0x0A60DFFF`），默认置位 `DWC3_LLUCTL (0x1024)` `BIT(10) FORCE_GEN1`（5 Gbps；`bit13 0x2000` 可免重编放开 10 Gbps），默认 `usb-host-quirks` 改为 `0x0e`（启用三复位）；
+    2. 对齐 `ShengPcie0Dxe.c` 序列：`repeater(false, true)` → `GCC 0x12000` 复位 + `phyInit()` → `QMP` 释放 `GCC 0x50004` → `selectPipeClock()` → 同步 `CORESOFTRESET + U2/U3 PHYSOFTRST`（50 ms/50 ms）→ 清 `SUSPENDENABLE | UX_EXIT_PX` → 置 `FORCE_GEN1` → `PRTCAPDIR=HOST` → 轮询 `USBSTS.CNR==0`；
+    3. 新增 `usb-host-only=1` 纯冷启动 Host 模式（完全跳过 `QcomDwc3Xdci`）、`bit14 (0x4000)` `GCC 0x39000` 硬复位、`bit15 (0x8000)` `SMMU M=0` 一致性直通（对齐 `SetupPcie0SmmuCoherentIdentity`）；过滤 `c0..c3` 中 `type=39`（`MFINDEX Wrap`），新增 `lluctl=%x` / `cnr=%x/%ums` / `ho=%u` / `smmu_m0=%u` 诊断输出。
+  - `UniXNU-sheng` `main` @ `91c8666`（零私有字节入库，9 个本地策略文件未动）：`sheng_stock_audio.py` / `prepare-sheng-stock-audio.py` / `check-stock-import-host.py` 新增可选 `dax_profile`（`parse_dax_speaker_profile()`，`DAX_SPEAKER_PROFILE_PIDS` 7 项与稳定音量守卫正交校验）；本机新增 `/Volumes/UniXNUBuild/stock-audio-sheng/manifest-music-landscape.json`（`bb4ac40b...`，`dax_tuning="speaker_landscape"`, `dax_profile="Music"`）。
+- **验证与离线二进制审计**（复用 `/Volumes/UniXNUBuild/sheng-macos27-usbhostfix-12g-20261221/`，`4m41s`，`BUILD_RC=0`，日志 `release-build-fix5-audiofix3.log`）：
+  - 主机单测：`ucsi_host.cpp`（`-Wall -Wextra -Werror`）、`check-stock-import-host.py` **18/18 OK**、`check-audio-stock-host.py` **321 + 59559 PASS**、`check-log-formats.py`（156）、真实 ACDB 干跑确认 14 项 `dax_overrides` + 7 项 `dap_overrides=0`（`calibration_blocks=162`, `calibration_bytes=7224`）；
+  - 离线二进制审计：`QcomDwc3.o` 反汇编确认 `applyDwc3HostQuirks` 读写 `[x8, #0x1024]` 并按 `bit13` 置 `#0x400`（`FORCE_GEN1`）；封包 `kernel.macho` 确认 `lluctl=%x`/`cnr=%x/%ums`/`smmu_m0=%u`/`ho=%u`/`usb-host-only` 字符串与符号齐全；封包 `kernel.macho` 字节级验证 `0x10743=1`/`0x1076a=9`/`0x10757=16`/`0x10750=240`/`0x1075c=0`/`0x10739=6`/`0x10732=9`/`0x108ef=31`、7 项防抽吸全 `0`、5 项多字节 `speaker_landscape` 数组全 `True` 且 `270` 全 `False`；`gpuaddon` `35,526,664 B`（`NGPUADD2`，6/6 CoreFP `.so`）；`payload.img` 77% 已用（剩 `61,200 KiB`），`theme = "oc-like"`，`SHENG_RAM_GB=12`，无 `data-reset=`。
+- **独立更新包**（`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix5-audiofix3-12g-20261221/`，`SHA256SUMS.txt` **27/27 OK**，全部 `.bat`/`.ps1` 严格 CRLF，所有模式模拟 `<= 995 B`）：
+  - `1-Update-MacOS-Payloads-usbhostfix5-audiofix3-12g-20261221.bat`（`GPU_SIZE=35526664`）、`10-Set-USB-HostOnly.bat`（`usb-host-only=1`）、`11-Set-USB-HostOnly-SS0.bat`（`usb-host-only=1 usb-ss=0`）、`12-Set-USB-HostOnly-M0-HardRst.bat`（`usb-host-only=1 usb-host-quirks=0xc00e`）、`13-Set-USB-SS0-DRD.bat`（`usb-ss=0`）、`14-Restore-USB-Test-Args.bat`（清除旧 `usb-*` 测试参数，**更新后首测前务必执行**）、`README-USBHOSTFIX5-AUDIOFIX3-12G.txt`
+  - `fastboot/boot-12gb.img`（`90,865,664 B`）：`96a9a11721d209b60bd9667354a2bd2f020907deca2ed321afa56ea85b81f905`
+  - `payload.img`（`268,435,456 B`）：`1a749eb4a4ff13b4ad42bd6f6ec88988266b0e8bf47ca93370d1bc7f99889e0f`
+  - `kernel.macho`（unsealed，`147,177,472 B`）：`95e4ca588fe46f782ee15c957a38d1996ebc499153decdbaa343347da22e6447`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed，`147,177,472 B`）：`a2b4f1f755936f00b8391b79a281105051e08799de530f6ed4dded54b9b150bc`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,664 B`）：`25fb1d8cd1654147b557a25e4e8483a93289bade37b5552476340e0b60f4536c`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`da8cce44ac669e1829ac7cd27867d4a964b6be66dc0fd343a1e2507a3963cc29`
+
 ### 0-build-usbhostfix4-audiofix2-12g-20261221. 合并包：`usbhostfix4` + Dolby DAP `speaker_landscape` 调音对齐（USB 基线 `On hardware` 仍失败，音频听感待反馈）
 
 - **`usbhostfix4-audiofix2-12g-20261221` 实机首测回读（On hardware，`usb-ss=1, quirks=0x0f` 基线）**：
