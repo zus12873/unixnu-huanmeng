@@ -2,6 +2,13 @@
 
 更新于：2026-12-21
 
+### 0-todo-windows-ugreen-dock-20261221. 待办 TODO（Windows 侧）：不识别绿联 USB-C 拓展坞及所接固态硬盘
+
+- [ ] **现象**：平板在 Windows 11 下**固态硬盘直插 C 口正常认盘**；但插入绿联（UGREEN）USB-C 拓展坞并将固态硬盘插在拓展坞上时，**既不识别拓展坞，也不识别磁盘**。
+- [ ] **后续排查要点**（记录待优化，暂未动手）：
+  1. 基本排除平板 C 口硬件、固态硬盘本身及 Windows 基础 xHCI Host 模式异常；待补测该绿联拓展坞+硬盘插到其他电脑是否正常，以及拓展坞接独立供电是否变化；
+  2. 排查 Windows 侧设备管理器（USB Hub / UCSI Type-C Connector Manager / Unknown USB Device / 供电不足）及 `SharkyWoA-sheng` / Qualcomm SM8550 USB-C / PS5169 retimer / DP Alt-Mode 与 USB3 组合 mux / PD 供电协商（注：此前 macOS 下接该拓展坞时，根口已进入 `PED=1` 且 DP Alt-Mode 进入 `stage=4 alt=1 active=1 lanes=2`，可对照 Windows 下是否停在错误的 PD/Alt-Mode 协商或 retimer 状态）。
+
 ### 0-build-usbhostfix-12g-20261221. USB-C Host 枚举失败定位、副中断环 4 ms 轮询 + `kern.unixnu_usb_diag` 与 12 GiB RELEASE 重编（`Not run on hardware`）
 
 - **实机根因与排查（`audiofix-12g-20261221`）**：
