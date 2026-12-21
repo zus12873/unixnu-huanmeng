@@ -2,6 +2,24 @@
 
 更新于：2026-12-21
 
+### 0-build-usbhostfix7-audiofix4-12g-20261221. `usbhostfix6` 实机回读与 `usbhostfix7`（`XHCI_WRITE32` U3 拦截 + IOPM 锁活）+ `audiofix4`（`balanced-clear` 去闷）构建打包（`Not run on hardware`）
+
+- **`usbhostfix6-audiofix3` 实机回读（On hardware）**：
+  - **USB (`13-Set-USB-SS0-DRD.bat`, `usb-ss=0`)**：`EnableSlot` + `AddressDevice(BSR=0)` 24/24 次全过（`kPortStatAddressFailureCount=0`），但 `IOPMrootDomain` 仍为 `ChildrenPowerState=0`，`AppleUSB20XHCIPort` 平均仅亮 `223 ms`（`2%`）便跌回 `CurrentPowerState=2`（`kPowerStateSuspended`，`92%`）并把 `PORTSC1` 写成 `0x0e000e63`（`PLS=3 U3`）；随后 `GET_DESCRIPTOR(18)` 超时 `0xe00002d6`（5000 ms）、`Stop Endpoint` 命令环超时 2001 ms、`powerOff` 失败并每 7.7 s 复位循环。SMMU `CB_FSR=0x400` 仅 `FORMAT=2 (AArch64)`，零故障位。
+  - **音频 (`audiofix3`)**：实机系统音量 `44%`（`-16 dB` 前级衰减、`preg=0`）、Music 无额外 EQ；`audiofix3` 开启 `Profile 2 Music` 的 `ieq-enable=1 (iea=9, balanced)`（`4.69–19.7 kHz` 相对中频 `-3.7 .. -31.3 dB`）叠加 `speaker_landscape` `0x108ec`（`7.1–19.7 kHz` `-7.31 .. -11.50 dB`）与 `vbbg=9`/`bass-mbdrc` `-60~-62 dB` 阈值，导致听感“闷了层东西”。
+- **代码改动（本地提交，未推送远端；零 AI 署名）**：
+  - `UniXNU-sheng` `main @ 28142fc`：
+    1. `scripts/usb-xhci-26C5035r.json`：按原版 `26C5035r` kernelcache 实测机器码与 arm64e PAC 鉴别码（`0xcf44`）暴露 `slot 420` `XHCI_WRITE32`（`opaque420_100041(void *, uint32_t, uint32_t)`）；
+    2. `scripts/sheng_stock_audio.py`、`scripts/prepare-sheng-stock-audio.py`、`scripts/check-stock-import-host.py`：新增 opt-in `dax_clarity="balanced-clear"`（零专有字节入库），设 `0x10743 (ieon)=0`、`0x10732 (vbbg)=-6`、`0x1075b (bass-mbdrc)` 末三段阈值回 `-368 (-23 dB)`、`0x108ec` `47 Hz -> -128 (-8.0 dB)`，并在已启用的 20 段 GEQ（`0x108eb`）于 `3–19.7 kHz` 温和提升 `+0.5 .. +4.0 dB`。本地 manifest：`/Volumes/UniXNUBuild/stock-audio-sheng/manifest-clarity-landscape.json`。
+  - `QcomDwc3` `local/usb-host-fix-20261221 @ 9017687`：
+    1. `QcomDwc3Xhci::XHCI_WRITE32`：在活动已连接端口（`CCS=1 && PED=1`）上拦截写 `PORTSC.LWS=1 && PLS=3 (U3)`（默认开启，`usb-host-quirks` bit17 可关），并将最近 6 次 `PORTSC` 写记录（`pw(...)`）及 `u3=guard/blocked/db_u3` 导出至 `kern.unixnu_usb_diag`；
+    2. `walkHostTreePower()` / `enterHost()`：补齐 `makeUsable()` + `changePowerStateTo()` + `changePowerStateToPriv()` 正式 IOPM 锁活并在端口跌回 `<3` 时持续重拉；
+    3. `ringDoorbell()`：增加 EP0/非零槽位门铃前的 `U3` 检测与 SS 端口唤醒兜底。
+- **验证与离线二进制审计（`5m8s`，`BUILD_RC=0`，`release-build-fix7-audiofix4.log`）**：
+  - 主机单测：`ucsi_host.cpp` PASS、`check-stock-import-host.py` **19/19 OK**、`check-audio-stock-host.py` **321 + 59559 PASS**、`check-log-formats.py` **156 PASS**、真实 ACDB + `manifest-clarity-landscape.json` 干跑 PASS；
+  - 离线二进制审计：`OriginalUsbXhciABI.h` 确认 `#define XHCI_WRITE32 opaque420_100041` 并通过 `0xcf44` PAC 校验；`QcomDwc3.o` 确认 `opaque420_100041`/`makeUsable`/`changePowerStateTo`/`changePowerStateToPriv`/`PMinit`/`joinPMtree`/`registerPowerDriver`/`PMstop`；封包 `kernel.macho`（unsealed `7bb15a20...` / sealed `57c450ae...`）确认 `u3=%u/%u/%u`、`pw(%u):`、`p%u:%x->%x(%x)` 及 `audiofix4` 全部 14 项标量 APM + 6 项数组（含 `0x108eb` GEQ）100% 命中；`gpuaddon` `35,526,664 B`（6/6 CoreFP `.so`）；`payload.img` 77%（剩 `61,200 KiB`），`boot.img` `4182cfbd...`，`theme="oc-like"`，`SHENG_RAM_GB=12`，无 `data-reset=`。
+- **独立更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix7-audiofix4-12g-20261221/`（`SHA256SUMS.txt` **28/28 OK**，全部 `.bat` 严格 CRLF）。`Not run on hardware`；下一步在平板 Windows 下以管理员运行 `1-Sync-MacOS-To-ESP.bat`（恢复默认 USB 3.0 + U3 拦截，且不重置 macOS 数据），进 macOS 实测直插 SSD/拓展坞与音频清亮通透度。
+
 ### 0-build-usbhostfix6-audiofix3-12g-20261221. `usbhostfix5` 实机根因破案（`PORTSC PLS=3 U3` 挂起 + `IOPMrootDomain ChildrenPowerState=0`）与 `usbhostfix6` 构建打包（`Not run on hardware`）
 
 - **`usbhostfix5-audiofix3` 实机回读与根因破案（On hardware）**：
