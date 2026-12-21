@@ -2,6 +2,30 @@
 
 更新于：2026-12-21
 
+### 0-build-usbhostfix6-audiofix3-12g-20261221. `usbhostfix5` 实机根因破案（`PORTSC PLS=3 U3` 挂起 + `IOPMrootDomain ChildrenPowerState=0`）与 `usbhostfix6` 构建打包（`Not run on hardware`）
+
+- **`usbhostfix5-audiofix3` 实机回读与根因破案（On hardware）**：
+  - `lluctl=0x8b8400`（`FORCE_GEN1` 生效）、`p2=0x0e001263`（已降速至 `Speed=4` 5 Gbps Gen 1）、`cnr=1/0ms`、`sl=1:8400000/20000/0/10000001`（`SlotState=2 Addressed`, `DeviceAddress=1`），证实 `SET_ADDRESS(1)` 已在 USB3 物理线上握手成功；但 `GET_DESCRIPTOR(18)` 仍报 `cc=4 l=8`（`0xe00002ed`）。
+  - **决定性发现**：按 xHCI 1.2 规范解码 `PORTSC` `bits 8:5`（`PLS`），`pf1:`（在 `ioInterrupt()` 运行前抓到的瞬间值）中 `p2=0x0e001263` 的 `(0x63 >> 5) & 0xf = 3` 为 **`PLS=3`（`U3` 挂起态！）**，前一轮 USB 2.0 `st1:` 的 `p1=0x0e000e63` 亦为 **`PLS=3`（`U3` 挂起态！）**——这一个根因同时解释了 USB 3.0 立刻 `cc=4 l=8` 与 USB 2.0 `prog=0` 永久超时。
+  - **实机 `ioreg` 直接锁死根源**：`IOPMrootDomain` 为 `ChildrenPowerState=0`；`usb-host0` 未注册进 IOPM 电源树；`AppleUSB20XHCIPort` 与 `AppleUSB30XHCIPort` 均卡在 `CurrentPowerState=2`（`kPowerStateSuspended`）、`DriverPowerState=0`（挂起时间占比 98%–100%）。
+  - **同行实机验证出处**：查到 `breezeczz/UniXNU-caihong`（同为高通 DWC31 1.90a + `macOS 27.3 26C5035r` 16 KiB + `AppleUSBXHCI`，commit `dccc42bf`，`package/PadUsbDwc3.cpp`）遇到完全相同的 `IOPMrootDomain` `ChildrenPowerState=0` 根因，并通过 `attachNubPower` + `ensureHostTreePower` 在实机跑通 USB-C 拓展坞 + 4 口 Hub + 全部 25 个外设驱动（含 Mass Storage / SCSI）。
+- **代码改动（本地提交，未推送远端；零 AI 署名）**：
+  - `QcomDwc3` 分支 `local/usb-host-fix-20261221` @ `33a509d`（`/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomDwc3`，注明参考出处 `breezeczz/UniXNU-caihong/package/PadUsbDwc3.cpp`）：
+    1. 新增 `attachNubPower(usb-host0)`（`PMinit` + `joinPMtree` + `registerPowerDriver` + `makeUsable` + `changePowerStateTo(1)` + `changePowerStateToPriv(1)`，卸载时 `PMstop`）并设置 `kUSBWakeExtraCurrentLimit=1000`；
+    2. 新增 `walkHostTreePower()` / `ensureHostTreePower()`，在 `enterHost()` 立即执行并在 `roleThread` 每 250 ms（释放 `gRoleLock` 后）递归推进 `QcomDwc3Xhci (3)` → `AppleUSBHostPort (3)` → `IOUSBHostDevice (2)` → `AppleUSBHub` / USB 类驱动（`IOUSBMassStorage*` / `IOSCSI*`）至工作电源态；
+    3. 对齐 `SMMU TCR2` 按 `IDR2.OAS` 编程并导出 `idr2`/`tcr2` 与 `pm=%u/%u/%u/%u/%u/%u` 诊断；新增可选 `bit16 (0x10000)` `XHCI_WRITE64` 混合写序（`ERSTBA` 先高后低，其余先低后高）；保留全部 `usbhostfix5` 与 `audiofix3`（`UniXNU-sheng @ 91c8666`, `manifest-music-landscape.json`）修复。
+- **验证与离线二进制审计**（`4m37s`，`BUILD_RC=0`，日志 `release-build-fix6-audiofix3.log`）：
+  - 主机单测：`ucsi_host.cpp`（`-Wall -Wextra -Werror`）**PASS**；
+  - 离线审计：`QcomDwc3.o` 确认链接 `PMinit`/`joinPMtree`/`registerPowerDriver`/`setPowerState`/`powerStateWillChangeTo`/`powerStateDidChangeTo`/`PMstop`；封包 `kernel.macho` 确认 `sheng-usb-pm-forced`、`kUSBWakeExtraCurrentLimit`、`pm=%u/%u/%u/%u/%u/%u`、`idr2=%x tcr2=%x`、`lluctl=%x`、`cnr=%x/%ums`、`usb-host-only` 及 `audiofix3` 全部 15 项标量 APM + 5 项 `speaker_landscape` 数组 100% 命中；`gpuaddon` `35,526,664 B`（6/6 CoreFP `.so`）；`payload.img` 77%（剩 `61,200 KiB`），`theme="oc-like"`，`SHENG_RAM_GB=12`，无 `data-reset=`。
+- **独立更新包**（`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix6-audiofix3-12g-20261221/`，`SHA256SUMS.txt` **27/27 OK**，全 CRLF，各模式均 `<= 995 B`）：
+  - `1-Update-MacOS-Payloads-usbhostfix6-audiofix3-12g-20261221.bat`（`GPU_SIZE=35526664`）、`10-Set-USB-HostOnly.bat`、`11-Set-USB-Mixed64.bat`（`0x1000e`）、`12-Set-USB-HostOnly-M0-HardRst.bat`、`13-Set-USB-SS0-DRD.bat`、`14-Restore-USB-Test-Args.bat`、`README-USBHOSTFIX6-AUDIOFIX3-12G.txt`
+  - `fastboot/boot-12gb.img`（`90,865,664 B`）：`4febd46ac19671ef0f271ed803d1cca04c9ec128ca48b1f57f3e00c6a92a9216`
+  - `payload.img`（`268,435,456 B`）：`8781fd3fcc84b4e10b1273e9746e598d17b762a5b9e0174be24e753a90c90f6b`
+  - `kernel.macho`（unsealed，`147,177,472 B`）：`ddda312c1f3f648e92c395f42ba2d7911981d44fed69a82425182d3ff18f98cc`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed，`147,177,472 B`）：`dafee2298a2b4c95b0999b27a39a7767d7f95663e19bc3997f10d388530cbab0`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,664 B`）：`25fb1d8cd1654147b557a25e4e8483a93289bade37b5552476340e0b60f4536c`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`da8cce44ac669e1829ac7cd27867d4a964b6be66dc0fd343a1e2507a3963cc29`
+
 ### 0-build-usbhostfix5-audiofix3-12g-20261221. 合并包：`usbhostfix5`（对齐 Windows 11 SM8550 Host 序列）+ `audiofix3`（原厂 `Profile 2 Music + speaker_landscape`）（`Not run on hardware`）
 
 - **跨仓与同机对照审查结论**：
