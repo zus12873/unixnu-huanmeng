@@ -2,6 +2,29 @@
 
 更新于：2026-12-21
 
+### 0-build-usbhostfix4-audiofix2-12g-20261221. 合并包：`usbhostfix4` + Dolby DAP `speaker_landscape` 调音对齐（`Not run on hardware`）
+
+- **代码改动（本地提交，未推送远端；仓库零私有调音字节）**：
+  - `UniXNU-sheng` `main` @ `a039fac`（保留 `a4dbfae` 及 9 个本地根卷策略文件未动）：
+    - `scripts/sheng_stock_audio.py`：新增 `parse_dax_speaker_tuning()` 与 `apply_dax_tuning_override()`，从本机 `odm/etc/dolby/dax-default.xml` 解析并校验全部 7 个 4ch `speaker_landscape` 参数（`0x10732` / `0x1074f` / `0x1075b` / `0x108ec` / `0x108ef` / `0x108f5` / `0x108f6`），覆盖 `Forte_acdb_cal.acdb` 默认烘焙的 `speaker_spatializer_270`；保留全部 7 个 `av3` DAP 稳定性开关（`0x10738`, `0x1073c`, `0x1073d`, `0x108e5..0x108e8` -> `0`）。
+    - `scripts/prepare-sheng-stock-audio.py`：支持可选 `inputs.dax` 与 `dax_tuning` 字段（兼容旧 schema-1 manifest），报告仅记 SHA-256 与字节数。
+    - `scripts/check-stock-import-host.py`：新增合成 XML 单元测试覆盖 7 PID 打包、频点/长度校验与 DTD 拒绝。
+  - 本机清单：`/Volumes/UniXNUBuild/stock-audio-sheng/manifest-landscape.json`（保留原 `manifest.json` 不动；`manifest_sha256` `06e8efb1...`）。
+- **验证与构建**（复用 `/Volumes/UniXNUBuild/sheng-macos27-usbhostfix-12g-20261221/`，`4m27s`，`BUILD_RC=0`，日志 `release-build-fix4-audiofix2.log`）：
+  - 宿主单测：`check-stock-import-host.py` **17/17 OK**，`check-audio-stock-host.py` **321 + 59559 PASS**；
+  - 真实 ACDB 回环：`parse_dax_speaker_tuning(..., 'speaker_spatializer_270')` 与 `Forte_acdb_cal.acdb` 原字节 **7/7 完全一致**（1,184 B）；`calibration_blocks=162`、`calibration_bytes=7224` 不变；
+  - 封包内核字节级审计（`sealed kernel.macho`）：5 个多字节数组（`0x108ec` `408 B` / `0x108f5` `324 B` / `0x1074f` `104 B` / `0x108f6` `20 B` / `0x1075b` `320 B`）全部证实 **`landscape_in_kernel=True` 且 `270_in_kernel=False`**；
+  - 符号与字符串：`__Z19applyDwc3HostQuirksb`、`__ZL13readTrbChain3yR12XhciFailSnap`、`_qcom_dwc3_format_diag`（`0xfffffff00c417890`）、`_unixnu_usb_diag`、`_native_stock_audio`、`_sheng_audio_probe`、`pf1`/`ff1`/`lf1`/`st1`/`usb-host-quirks`/`usb-ss`、`t0=%u:`、`c%u: i=%u`；
+  - `payload.img` 9 文件（`204,685,596 B` 已用，`62,668,800 B` 空闲），`theme = "oc-like"`，`gpuaddon` `NGPUADD2` `35,526,712 B`，`SHENG_RAM_GB=12`，`unixnu.toml` `args` 无 `data-reset=`（仅 `confirm_args = ["data-reset=1"]` 菜单确认项）。
+- **独立更新包**（`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix4-audiofix2-12g-20261221/`，`SHA256SUMS.txt` **27/27 OK**）：
+  - `1-Update-MacOS-Payloads-usbhostfix4-audiofix2-12g-20261221.bat`（沿用 `10..14` USB 切换脚本与 `README-USBHOSTFIX4-AUDIOFIX2-12G.txt`）
+  - `fastboot/boot-12gb.img`（`90,869,760 B`）：`ac7c2ea56a50dd513368d4c85f3737aa8afb26abe1acb39e14607c7b22344f53`
+  - `payload.img`（`268,435,456 B`）：`05fb8b0b7641caa9d896e3aeebe265eba4e9abf485b2623b4a2f15b2bf38f31c`
+  - `kernel.macho`（unsealed，`147,177,472 B`）：`54e0a43dc3bf64a7a2dbbb28e74f9efe7ec2bbc683b222329b8a64d2fc37f0f1`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed，`147,177,472 B`）：`999749e7224c0bb0e755ff774514b8bb849b905194957422fc06f4a05ea21908`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,712 B`）：`1af54805d2ea4320cdcb9d8bde373def67ab474e41692722209975ad28d03f24`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`4f20cbb0ac88a086ad062e3081519277a41d1adf46c2869bb52a2a8ecfbde5c3`
+
 ### 0-build-usbhostfix4-12g-20261221. `usbhostfix3` 全矩阵实机回读、Audio 方案 2 检索与 `usbhostfix4` 构建打包（`Not run on hardware`）
 
 - **`usbhostfix3-12g-20261221` 实机验证矩阵（On hardware，直插 SSD）**：
