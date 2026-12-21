@@ -2,6 +2,29 @@
 
 更新于：2026-12-21
 
+### 0-build-usbhostfix2-12g-20261221. `usbhostfix` 实机回读与 `usbhostfix2`（`gHostRoleActive` 修复 + `DWC31 1.90*` Host quirks + `ir1`/`ep0` dump）构建打包（`Not run on hardware`）
+
+- **`usbhostfix-12g-20261221` 实机验证结论（On hardware）**：
+  - `kern.unixnu_usb_diag` 证实 `hcs1=2000340`（`intrs=3`）、`sec: hook=1 att=1 polls=37152 prog=8`（`ir1 erdp` 推进 `0x80` B，与 `dbEp0=8` 一致）；SMMU 无故障（`gfsr=0`, `cb_fsr=0x400` 仅格式位）；直插 SSD 建链到 SuperSpeedPlus 10 Gbps（`p2=0x0e001663`），但仍每 ~6.23 s 返回 `0xe00002ed (transaction error): 0 bytes transferred`（6 次后停止重试）。
+  - 拓展坞测试捕获到 UCSI 角色抖动（`role: r=20202 n=5`）后的 `gHostRoleActive` Bug：`leaveRole(kRoleHost)` 清零 `gHostRoleActive`，但 `gCoreRole` 仍为 `kRoleHost`，再次 `enterRole(kRoleHost)` 时 `setCoreRole()` 提前返回未置回 `true`，导致 `ir1` 停止轮询（`dbEp0=43`, `prog=8`, `host_act=0`）。
+  - 实测 `DWC31` 寄存器：`ver=3139302a`（`1.90*`）、`type=67612a2a`、`gsbus=2222000e/7f00`、`gctl=101000`、`guctl1=1808`、`guctl=d014802`、`guctl3=560c`、`u2phy=102400`、`u3pipe=30c1002`、`gfladj=0`。
+  - 「Wallpaper application」弹窗核查：`/Library/Logs/DiagnosticReports/` 与 `Retired/` 下无 Wallpaper `.ips`；`WallpaperAgent`（pid `531`）与 `WallpaperAerialsExtension`（pid `584`）正常运行；启动期仅有 `CoreServicesUIAgent` 对 `"Wallpaper"` 发送 `aevt/rapp` 返回 `-600 procNotFound`（及常规 `tccd -10811`、`MADMLEnhancementRequest -1`、`ParavirtualizedVideoDecoder -19092`）。
+- **代码改动（本地提交，未推送远端）**：
+  - `UniXNU-sheng/drivers/QcomDwc3` 分支 `local/usb-host-fix-20261221` @ `5ec1dac`（工作树 `/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomDwc3`）：
+    1. 在 `enterHost()` 中无条件恢复 `gHostRoleActive = true` 并调用 `applyDwc3HostQuirks(true)`；
+    2. 新增 `usb-host-quirks` 启动参数（默认 `0x1f`）：`bit0` 在 `DWC31 >= 0x3139302a` 跳过 `CORESOFTRESET`、`bit1` `GCTL.DSBLCLKGTNG`、`bit2` `GUCTL1`（`L1_SUSPEND_THRLD` | `PARKMODE_DISABLE_HS/SS` | `EL_23`）、`bit3` `GUCTL.SPRSCTRLTRANSEN`、`bit4` `GUCTL3.USB20_RETRY_DISABLE`、`bit5`（默认关）Host+SS 时置 `GUSB3PIPECTL.SUSPENDENABLE`；
+    3. 通过 `pmap_valid_address` + `phystokv` 安全只读 dump `ir1` 最后一条事件 TRB（`ev1:`）与 slot 1 `EP0` context（`ep0:`）到 `kern.unixnu_usb_diag`。
+- **构建与离线审计**（复用 `/Volumes/UniXNUBuild/sheng-macos27-usbhostfix-12g-20261221/`，`4m26s`，`BUILD_RC=0`）：
+  - 符号与字符串确认：`__Z19applyDwc3HostQuirksb`、`_phystokv`、`_pmap_valid_address`、`_qcom_dwc3_format_diag`（`0xfffffff00c41773c`）、`_unixnu_usb_diag`、`_native_stock_audio`、`_sheng_audio_probe`、`usb-host-quirks`、`ev1: idx=`、`ep0: st=`、`quirks=%x`；
+  - `kernel_command_line_bytes=969`（无 `data-reset=`，含 `dp=3 gpu-acd=1 gpu-ifpc=1`），`payload.img` 77% 已用（剩 `60 MiB`），`theme = "oc-like"`，`gpuaddon` `35,526,712 B`（`NGPUADD2`，含 CoreFP `.so`），`uefi-sheng` `SHENG_RAM_GB=12`。
+- **独立更新包**（`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix2-12g-20261221/`，`SHA256SUMS.txt` **21/21 OK**，`1-Update-MacOS-Payloads-usbhostfix2-12g-20261221.bat` `6506 B` / CRLF `163` / `GPU_SIZE=35526712`）：
+  - `fastboot/boot-12gb.img`（`90,865,664 B`）：`07be8a4533402dd7f5ee3d1a5d09fe4e56aa9190bbe6b02956199b30de2ec709`
+  - `payload.img`（`268,435,456 B`）：`7fcde9788bbb6e6a7aeea9c36fca22fad87026ab5ea305e05ab709947b016170`
+  - `kernel.macho`（unsealed，`147,161,088 B`）：`08f1f60a15387b8c95d64a67fed9cf5a381613cad71ee44d4248636e1b8412b9`
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed）：`fca59714f8294fdfdc330829009e37997c92f1b7e8f50b1fd29e7bcb22a06cea`
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`（`35,526,712 B`）：`1af54805d2ea4320cdcb9d8bde373def67ab474e41692722209975ad28d03f24`
+  - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`4f20cbb0ac88a086ad062e3081519277a41d1adf46c2869bb52a2a8ecfbde5c3`
+
 ### 0-todo-windows-ugreen-dock-20261221. 待办 TODO（Windows 侧）：不识别绿联 USB-C 拓展坞及所接固态硬盘
 
 - [ ] **现象**：平板在 Windows 11 下**固态硬盘直插 C 口正常认盘**；但插入绿联（UGREEN）USB-C 拓展坞并将固态硬盘插在拓展坞上时，**既不识别拓展坞，也不识别磁盘**。
