@@ -78,3 +78,19 @@
 - [x] 根因：`dpu9ScanoutReleased()`（`ops->scanoutReleased` hook）反调 `native_dpu_scanout_released()`，后者又调用该 hook，首帧 latch 时互相递归导致内核栈溢出。
 - [x] 本地修复 `UniXNU-sheng @ 3d79b0b`（hook 不再反调）+ `GopFramebuffer @ 3c25590`（`latchTick()` 统一走 `native_dpu_scanout_released()`）；host 单测全部 PASS。
 - [x] 已重编 `usbhostfix9-dispfix2-audiofix5` 12G RELEASE 并离线审计 PASS，打包至 `/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix9-dispfix2-audiofix5-12g-20261222/`（`boot-12gb.img` sha256 `9f653f94…`，`payload.img` sha256 `138afb64…`）；尚未实机验证，未推送上游。dispfix1 请勿再刷。
+
+---
+
+## P2 / 长期探索：高通 Hexagon NPU → Apple CoreML / ANE 开源桥接移植评估（2026-12-22）
+
+### [ ] 评估将 `sqlsec/Snapdragon-Hackintosh` 的 Hexagon NPU + CoreML/ANE 4 层桥接移植到小米平板 6S Pro（`sheng` / SM8550）
+- **参考仓库**：`sqlsec/Snapdragon-Hackintosh`（非内核硬解 Apple HWX 机器码，而是 4 层全栈开源桥接）
+- **核心架构（4 层）**：
+  1. `tools/stage1-kc/native-cdsp/`：XNU 内核 CDSP + QTEE PAS + FastRPC 驱动
+  2. `tools/cdsp-npu/npu_skel.c` + `npu_hmx*.h`：运行在高通 Hexagon HMX/HVX 上的自研开源算子库
+  3. `tools/cdsp-npu/npud/x1e_npud.c`：多进程 NPU 调度守护进程
+  4. `tools/cdsp-npu/ane_bridge/` + `ane_system/x1e_aned.mm`：用户态桥接 `Espresso` / `CoreML` 图编译并接管 `aned`（另含 `ggml-x1e-npu` 支持 `llama.cpp`）
+- **参考实测收益（原作者 X1E）**：中英文实况文本 `832.5 -> 630.0 ms`、超分热态 `25.75 -> 10.41 ms`、Geekbench Metal `+8.05%`。
+- **待评估行动项（针对 `sheng` / SM8550）**：
+  - [ ] 核对 SM8550 CDSP 固件加载 / QTEE PAS / FastRPC 与 X1E 的差异，以及 Hexagon ISA（HVX/HMX 版本）兼容性。
+  - [ ] 评估 `native-cdsp` 接入现有 `UniXNU` / `UniXNU-sheng` 内核与 `aned` 用户态桥接在 macOS 27.3 上的适配成本与稳定性。
