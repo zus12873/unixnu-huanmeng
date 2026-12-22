@@ -16,7 +16,9 @@
 - **调音切换**（`UniXNU-sheng @ 9eb9c89`）：清单新增 `dax_alternates`；`kern.unixnu_dap_tuning`（root，重启失效）0 = 现状，1 = `speaker_landscape`，2 = 横屏中高频 + 现有低音。真实 ACDB 生成比对：图、校准、使能数据与上一镜像逐字节相同；三组参数项一致。清单 `/Volumes/UniXNUBuild/stock-audio-sheng/manifest-switch.json`（`262526ba…`）。
 - **构建**：`scripts/build-12g-release.sh usbpm1-daptune1`，`BUILD_EXIT=0`；内核 `ArmDTPlatform` 虚表 300 号槽已指向新函数；启动参数 969 B，无 `data-reset`；`gpuaddon`、`trustcache`、数据种子与上一包相同。
 - **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbpm1-daptune1-12g-20261222/`（32 个文件，`scripts/stage-12g-package.py` 生成）。sealed `kernel.macho` `2e968692…`，`boot-12gb.img` `c3ea9b52…`。
-- **实机结果（`On hardware`，2026-12-22，插着绿联坞冷启动）**：`tree=1`；下游全部一次识别并有驱动：二级 Hub `USB2.0 Hub`、`USB 10/100/1G/2.5G LAN`、`PSSD T7 Touch`（UAS，三个分区可见）；开机 38 s 内无 `cc=4`、无超时、无失败快照。`ioreg -p IOPower` 已是控制器 → 根口 → Hub → Hub 端口 → 设备的层级。同一个坞在上一镜像里全部失败。
+- **实机结果（`On hardware`，2026-12-22，插着绿联坞冷启动）**：`tree=1`；两个一级 Hub、二级 Hub `05e3:0608`、网卡 `0bda:8156`、`PSSD T7 Touch`（5 Gbps，UAS，三个分区已挂载）都是第一次就枚举成功。开机约 3 min 的内核日志里 `transaction error`、`0xe00002d6`、`enumeration failed` 均为 0，`usb_diag` 无失败快照。没有做读写测试。`ioreg -p IOPower` 已是控制器 → 根口 → Hub → Hub 端口 → 设备的层级。同一个坞在上一镜像里全部失败。
+- **坞上网卡还不能上网**：设备已识别，但停在厂商专用配置（配置 1，接口类 255），没有驱动，也没有新的 `en` 接口。系统卷里有 `AppleUSBNCM`、`AppleUSBECM`、`AppleUSBRealtek8153Patcher`（匹配表含 `8156`），都没有加载；是否需要预链接进内核，未查。
+- **取证注意**：平板的 zsh 里 `log` 是内置命令，SSH 里要写 `/usr/bin/log show`，否则查询不执行，计数会假性为 0。
 - **还没测**：坞上键鼠、热插拔、正反插、直插 T7、带设备睡眠唤醒、接 Mac 的 Device 模式。
 - **硬件排除**：用户 2026-12-22 反馈，同一个拓展坞在 Windows 下可用，插上的磁盘能识别，所以坞、磁盘和供电不是原因。
 - **待办**：上机验证坞、直插、热插拔、带设备睡眠唤醒；通过后更新 `QcomDwc3#5`（现在还是强制供电的做法）并给 `ArmDTPlatform` 单独提 PR。
