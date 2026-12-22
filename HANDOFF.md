@@ -2,6 +2,21 @@
 
 更新于：2026-12-22
 
+### 0-replugfix1-20261222. 一线通换回拓展坞后 HDMI 黑屏、坞上 USB 全失效：根因与修复（`Not run on hardware`）
+
+- **触发条件**：先用占满 4 条通道的一线通显示器（4K60），再换回拓展坞（2 通道 DP + USB3）。与切换快慢无关：实机那次间隔 5 s，之后重插两次也不恢复。
+- **HDMI 黑屏**：4K60 用双 LM + `MERGE_3D_2`，1440p60 用单 LM。`MERGE_3D_MODE` 是双缓冲寄存器，停止时在 flush 之后才清零，单 LM 启动时也不 flush 它，硬件一直等第二半画面。
+  - 实机：链路已训练、`dual=0`，`frames` 与 `ur` 同步增长（8192/8191），每帧欠载。
+  - 修复 `UniXNU-sheng @ aeaaed7`：停止和启动都 flush 合并单元，与 Linux `dpu_encoder_helper_phys_cleanup` 一致。上游 `main` 有同样的缺陷；查过 `UniXNU/*` 的 PR，没有现成修复。
+- **坞上 USB 全失效**：4 通道 DP 停掉 QMP 的 USB3 部分；换回时 `qcom_qmp_set_dp_mode()` 只写模式位，没有重新初始化，PIPE 时钟不来。
+  - 实机：`cnr=801/1000ms`，日志反复 `controller not ready (CNR) still set`，总线上没有设备。
+  - 修复 `QcomDwc3 @ 7db5f06`（`local/usb-host-fix-20261221`）：离开 4 通道时完整重启 USB3 PHY（Linux `qmp_combo_reconfigure_phy` 的做法），失败则退到 USB2；时钟选择放进 PHY 锁；记录 PHY 实际使用的正反插方向。
+- **睡眠断开坞的 USB3**：`sheng_dp_sleep_quiesce()` 总把 PS5169 切到 SAFE。修复 `UniXNU-sheng @ 039f293`：坞同时带 USB3 时改用 USB 模式。
+- **主机测试**：`scripts/check-sheng-dp-pipe-host.py`（93 项）和 `QcomDwc3/tests/check_phy_mode.py`（130 项），前两个故障在旧代码上都先复现失败，改后通过。`check-sheng-dp-host.py` 末尾的 `kDpuSlots` 失败是改动前就有的。
+- **未解决：带盘睡眠**。06:05 睡眠时 T7 接在 VIA 坞的 USB2 口（480 Mbps），唤醒后传输错误、重新枚举，约 90 条 `I/O error`，`TM-Backup` 被强制断开。这条路径不经过 PS5169，上面的睡眠修复不一定有用。确认前，睡眠前先推出磁盘。
+- **构建与更新包**：`scripts/build-12g-release.sh replugfix1`，`BUILD_EXIT=0`，启动参数 969 B，无 `data-reset`。`/Volumes/12873/sharkywoa_work/macos-27-stage-replugfix1-12g-20261222/`（32 个文件校验通过），sealed `kernel.macho` `0a87fcf1…`，`boot-12gb.img` `66255b19…`。
+- **待测**：坞 HDMI → 一线通 → 坞 HDMI（画面和 USB 都要看）、快速切换、正反插、睡眠唤醒、接 Mac 的 Device 模式。
+
 ### 0-usbpm1-daptune1-20261222. 拓展坞下游失败的根因与修复（USB 电源层级），加 Dolby 调音运行时切换（冷启动插坞 `On hardware` 通过，其余待测）
 
 - **拓展坞根因**：XNU 默认的 `IOPlatformExpert::PMRegisterDevice()` 把所有设备都挂在根电源域下，按层级挂接是平台驱动的职责，`ArmDTPlatform` 一直没有覆盖它。
