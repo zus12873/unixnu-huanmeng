@@ -2,6 +2,20 @@
 
 更新于：2026-12-22
 
+### 0-touchfix1-audiodiag1-and-usb-host-pr-20261222. 触摸唤醒修复 + 音频诊断的 12G 镜像（`Not run on hardware`）；USB Host 已验证部分开出两个 Draft PR
+
+- **PR（均为 Draft，门禁 `pr-ci-gate.sh` 退出码 0）**：[`QcomDwc3#5`](https://github.com/UniXNU/QcomDwc3/pull/5)、[`UniXNU-sheng#283`](https://github.com/UniXNU/UniXNU-sheng/pull/283)，可按任意顺序合并。
+  - 范围收到 `ced84ff` 为止，机器码与它相同（只改注释和 `[[maybe_unused]]`）；`dbc4289`、`61bc36d` 针对坞下游，未收。
+  - 平板日志里的直插 T7 记录：fix7、fix10 时段的冷启动以 5 Gbps 识别并挂载；fix8 时段两次重插后 2 s 内挂载，但那次开机时插着的盘在睡眠前没有挂载记录。日志不记录镜像版本，按安装时间对应。
+  - **转 Ready 之前要做**：平板接 Mac 复测 Device 模式（角色切换代码也影响这一侧）。
+- **新发现**：插着 T7 睡眠再唤醒，批量传输出现 10 s 级超时（`0xe00002d6`），最长约 30 s，随后复位。VIA 坞（`2109:0817/2817`）下的读卡器和 Billboard 设备在 fix8 时段重试后完整识别过，与 fix10 上绿联坞全部失败不同，可用来对照。
+- **更正**：`usb-host-quirks=0x8400` 来自 fix10 包里的 `18-Set-USB-Q8400-M0.bat`（19:38 加入的对照脚本，同组有 15、16、17），不是来历不明的残留。
+- **触摸修复**（`UniXNU-sheng @ 0f55b06`，诊断 `d795187`）：唤醒后连看 3 次帧编号，在变才算扫描正常，否则重载固件；引脚已为高时补读一帧。新增 `package/TouchWake.h`、`check-touch-wake-host.py`，用例先在旧规则上失败。
+- **音频诊断**（`UniXNU-sheng @ f609de9`）：`kern.unixnu_audio_diag`（只读）、`kern.unixnu_amp_solo`（root，重启失效；10 = 只放两个高音单元，63 = 全部）。没有改任何音色参数。
+- **音频线索**：用户反馈低音量（当时 25%，即 −26.5 dB）听感不错。按原厂 `regulator-tuning` 推算，中频门限最低，40%–50% 起开始压缩并连带压低高频（推算，未实测）。旧音量曲线只改刻度，同样响度下仍会闷；待试的组合是 `speaker_landscape` 加降低输入电平。
+- **构建**：`scripts/build-12g-release.sh touchfix1-audiodiag1`，`BUILD_EXIT=0`。清单核对：`QcomDwc3 61bc36d`、`GopFramebuffer 3c25590`、`package:device f609de9`、`Ath12kWifi 3c88f01`、`QcomIris 3a17f47`、`Sm8550Platform 7496bd5`；启动参数 969 B，无 `data-reset`；`gpuaddon`、`trustcache`、数据种子与 fix10 逐字节相同；原厂音频 `21bd3e10…` 已启用。
+- **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix10-touchfix1-audiodiag1-12g-20261222/`（32 个文件校验通过，fix10 目录未改）。`boot-12gb.img` `8c34c431…`，`payload.img` `206cfa6c…`，sealed `kernel.macho` `3d085121…`。
+
 ### 0-evidence-touch-dock-audio-20261222. fix10 实机只读取证：触摸唤醒回归已定位，拓展坞故障定位到枚举层，音频待对照（`On hardware`，只读，未改代码）
 
 - **方案**：[`docs/superpowers/plans/2026-12-22-touch-dock-audio-plan.md`](docs/superpowers/plans/2026-12-22-touch-dock-audio-plan.md)。镜像 `usbhostfix10-dispfix2-audiofix5`，原始输出只放仓库外。
