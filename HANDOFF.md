@@ -15,6 +15,11 @@
 - **主机测试**：`scripts/check-sheng-dp-pipe-host.py`（93 项）和 `QcomDwc3/tests/check_phy_mode.py`（130 项），前两个故障在旧代码上都先复现失败，改后通过。`check-sheng-dp-host.py` 末尾的 `kDpuSlots` 失败是改动前就有的。
 - **未解决：带盘睡眠**。06:05 睡眠时 T7 接在 VIA 坞的 USB2 口（480 Mbps），唤醒后传输错误、重新枚举，约 90 条 `I/O error`，`TM-Backup` 被强制断开。这条路径不经过 PS5169，上面的睡眠修复不一定有用。确认前，睡眠前先推出磁盘。
 - **构建与更新包**：`scripts/build-12g-release.sh replugfix1`，`BUILD_EXIT=0`，启动参数 969 B，无 `data-reset`。`/Volumes/12873/sharkywoa_work/macos-27-stage-replugfix1-12g-20261222/`（32 个文件校验通过），sealed `kernel.macho` `0a87fcf1…`，`boot-12gb.img` `66255b19…`。
+- **实机日志（`On hardware`，2026-12-22 06:46–06:59，`replugfix1`，VIA 坞 `2109:2817/0817`，共 4 次插入）**：
+  - 没有 `CNR` 错误，每次插入控制器都能启动。显示器这次一直没连上（`hpd=0`，没有任何 `dpu start`），也没有睡眠，所以**黑屏、4 通道后 USB 恢复、睡眠三项修复都还没有实机验证**。
+  - **问题 1：USB3 偶尔不起来**。4 次插入中 06:52:58、06:53:55 两次只有 USB2 Hub，没有 `0817`；这两次 USB2 Hub 都在枚举后约 0.4 s 出 `transaction error` 并重置一次。原因未定，两个待查假设：① 这两次接头是反过来插的（只在当前这次读到 `rev=1`，历史插入方向没有记录）；② 角色先进了 Device 再到 Host（`n=9`，比插拔次数推算的 7 多 2）。
+  - **问题 2：T7 不拔线也报错**。06:48:13 控制端点传输错误，随后 USB 重置，到 06:52 之间没有拔坞，内核日志约 4 万条 `I/O error`；重新插入后 06:54 又有约 9 千条。T7 在这个坞上始终是 480 Mbps。原因未查。
+- **下一步**：平板联网后，记录每次的接头朝向，读 `usb_diag` 的 `core: rev=` 和 `op: p2=` 区分上面两个假设；再给驱动加插拔历史（时间、朝向、角色、PHY 初始化、DP 事件）。
 - **待测**：坞 HDMI → 一线通 → 坞 HDMI（画面和 USB 都要看）、快速切换、正反插、睡眠唤醒、接 Mac 的 Device 模式。
 
 ### 0-usbpm1-daptune1-20261222. 拓展坞下游失败的根因与修复（USB 电源层级），加 Dolby 调音运行时切换（冷启动插坞 `On hardware` 通过，其余待测）
