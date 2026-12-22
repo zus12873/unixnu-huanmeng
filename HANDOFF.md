@@ -2,6 +2,16 @@
 
 更新于：2026-12-22
 
+### 0-dpu9-sync-wake-flash-touch-fix-20261222. 上游复核 + DPU9 缓冲同步（#8/#9）与实机唤醒闪屏/触控失灵修复（`Host-tested, pending external disk for 12G RELEASE build`）
+
+- **上游进度复核（2026-12-22 09:00 UTC+8）**：与 08:45 核查一致，6 个上游仓库 HEAD 无新增提交（`UniXNU @ 6281515`、`UniXNU-sheng @ 70a7880`、`NativeMetal @ 7b8620c`、`Adreno740 @ 0bd6c5e`、`UniXNU-sm8550-common @ 507be68`、`AppleKeyStoreState @ f08daaa`），审查第 8、9 项及本次唤醒问题均未修复。
+- **代码改动（本地提交，未推送远端；零 AI 署名；保留 `usbhostfix8 + audiofix5` 基线）**：
+  - `UniXNU-sm8550-common` `main @ 7496bd5`：`Sm8550Dpu9Sync.h` + `test_sm8550_dpu9.cpp` 拆分 `liveKeys` 与 `stagedKeys`（`setStagedSlot()` / `promoteStagedToLive()` 带 `SEQ_CST` 屏障 / `clearAllSlots()`），`scanoutBusy()` 同时保护 live 与 staged 表面，`scanoutReleased(bool externalWaiters)` 支持外部生产者唤醒统计。
+  - `UniXNU-sheng` `main @ e0405b0`（本地 9 个根卷策略文件保持原状未动）：`ShengDpu9Backend.cpp` + `sheng_dpu9_backend_host.cpp` 改为 `dpu9Present()` 仅写 `stagedKeys`（修审查 #8），`dpu9PollLatched()` 确认 `kCtlFlush` 清零后再晋升 `staged -> live` 并无条件触发 `native_dpu_scanout_released()`（修审查 #9），`dpu9ScanoutReleased()` / `dpu9Blank(true)` / `dpu9Stop()` 同步补发释放唤醒；`TouchProbe.cpp` 在 `TouchDisplayWake` 走 `!healthy -> restoreScan(true)` 后不再提前 `continue`，清理 TLMM IRQ 锁存并在引脚已拉高时补发 `TouchFrameReady`。
+  - `UniXNU/drivers/GopFramebuffer` `local/wait-awake-sleep-guard @ 0b9eb64`：`NativeLegacyDisplay.cpp` + `Test/check-scaled-swap.py` 新增 `bootFbCleared` 与 `clearBootFbBlack()`，blank swap 先填黑 + `dsb sy` 再 `directToBoot()`，`directToBoot()` 切回 `kBootIova` 前兜底清黑（修 `to_boot=1` 闪苹果加载画面）；新增 `setPanelOffState()` 在 `native_legacy_panel_off` 变化时回调弱符号 `sheng_touch_lid_changed()` 唤醒 `TouchProbe`；`latchTick` 在非 DPU9 路径兜底调用 `native_dpu_scanout_released()`。
+- **Host 测试验证（全部 PASS，含 ASan+UBSan）**：`test_sm8550_dpu9`（5/5）、`check-dpu9-backend-host.py`、`check-touch-lid-host.py`（323 checks）、`check-display-standby-host.py`（212 checks × cc/c++）、`GopFramebuffer/Test/` 全部 6 个 C++ 单测 + 4 个 Python 脚本（含 `check-scaled-swap.py`）。
+- **构建阻塞（待外接盘挂载）**：`/Volumes/12873` 与 `/Volumes/UniXNUBuild` 当前未挂载（`diskutil list external` 为空），故未构建/打包新 12G RELEASE 镜像。挂载外接盘后，基于本组提交连同 `usbhostfix8 + audiofix5`（保持 `UNIXNU_COREFP_LOCAL_DIR`、`UNIXNU_FIRMWARE_DEFINES=SHENG_RAM_GB=12` 与 12 月 4 日原厂音频 manifest）即可编译、离线审计并打包新镜像。
+
 ### 0-build-usbhostfix8-audiofix5-12g-20261222. `usbhostfix7 + audiofix4` 实机回读与 `usbhostfix8`（自适应微秒 `ir1` 轮询 + 可选 `usb-max-intrs1=1` + UCSI 热插拔恢复）+ `audiofix5`（回退 12 月 4 日纯原厂 Mode B Dolby + HAL 时间线 `out_epoch` 静音修复）构建打包（`Not run on hardware`）
 
 - **`usbhostfix7-audiofix4` 实机回读（On hardware）**：
