@@ -2,7 +2,7 @@
 
 更新于：2026-12-22
 
-### 0-touchfix1-audiodiag1-and-usb-host-pr-20261222. 触摸唤醒修复 + 音频诊断的 12G 镜像（`Not run on hardware`）；USB Host 已验证部分开出两个 Draft PR
+### 0-touchfix1-audiodiag1-and-usb-host-pr-20261222. 触摸唤醒修复 + 音频诊断的 12G 镜像（触摸 `On hardware` 通过）；USB Host 已验证部分开出两个 Draft PR
 
 - **PR（均为 Draft，门禁 `pr-ci-gate.sh` 退出码 0）**：[`QcomDwc3#5`](https://github.com/UniXNU/QcomDwc3/pull/5)、[`UniXNU-sheng#283`](https://github.com/UniXNU/UniXNU-sheng/pull/283)，可按任意顺序合并。
   - 范围收到 `ced84ff` 为止，机器码与它相同（只改注释和 `[[maybe_unused]]`）；`dbc4289`、`61bc36d` 针对坞下游，未收。
@@ -11,6 +11,9 @@
 - **新发现**：插着 T7 睡眠再唤醒，批量传输出现 10 s 级超时（`0xe00002d6`），最长约 30 s，随后复位。VIA 坞（`2109:0817/2817`）下的读卡器和 Billboard 设备在 fix8 时段重试后完整识别过，与 fix10 上绿联坞全部失败不同，可用来对照。
 - **更正**：`usb-host-quirks=0x8400` 来自 fix10 包里的 `18-Set-USB-Q8400-M0.bat`（19:38 加入的对照脚本，同组有 15、16、17），不是来历不明的残留。
 - **触摸修复**（`UniXNU-sheng @ 0f55b06`，诊断 `d795187`）：唤醒后连看 3 次帧编号，在变才算扫描正常，否则重载固件；引脚已为高时补读一帧。新增 `package/TouchWake.h`、`check-touch-wake-host.py`，用例先在旧规则上失败。
+- **触摸实机结果（`On hardware`，2026-12-22）**：冷启动后可用，内核认到手指 1940 帧，触摸屏 HID 服务投递 1947 个事件；两次息屏唤醒（面板断电 `cuts=2`）`wake=2/0/2/2`，都重载了固件并恢复出帧，之后又认到 200 多帧手指，用户确认可用。**还没测**：合盖唤醒、整机睡眠唤醒、另外两次冷启动。
+- **拓展坞实机结果**：清掉测试参数后 `quirks=40e`、`smmu_m0=0`，下游仍是同样的 `cc=4`（1 分多钟内 36 次），所以不是测试参数造成的。
+- **注意**：`14-Restore-USB-Test-Args.bat` 会用 `unixnu.toml.bak-pre-usbtest` 覆盖整个配置，这次把 `dp=3` 变回了 `dp=2`（外接屏只出测试图案）；其余参数对比过，没有变化。用 `4-Set-DP-Mode-3-ExtDisplay.bat` 改回。
 - **音频诊断**（`UniXNU-sheng @ f609de9`）：`kern.unixnu_audio_diag`（只读）、`kern.unixnu_amp_solo`（root，重启失效；10 = 只放两个高音单元，63 = 全部）。没有改任何音色参数。
 - **音频线索**：用户反馈低音量（当时 25%，即 −26.5 dB）听感不错。按原厂 `regulator-tuning` 推算，中频门限最低，40%–50% 起开始压缩并连带压低高频（推算，未实测）。旧音量曲线只改刻度，同样响度下仍会闷；待试的组合是 `speaker_landscape` 加降低输入电平。
 - **构建**：`scripts/build-12g-release.sh touchfix1-audiodiag1`，`BUILD_EXIT=0`。清单核对：`QcomDwc3 61bc36d`、`GopFramebuffer 3c25590`、`package:device f609de9`、`Ath12kWifi 3c88f01`、`QcomIris 3a17f47`、`Sm8550Platform 7496bd5`；启动参数 969 B，无 `data-reset`；`gpuaddon`、`trustcache`、数据种子与 fix10 逐字节相同；原厂音频 `21bd3e10…` 已启用。
@@ -23,7 +26,7 @@
   - `[touch] st=4 fr=46965 err=0 irq=1/48657 wake=3/3/0/0 fw=0x13`，多次读取之间 `fr`/`irq` 不再增长。46965 帧约等于 119 Hz × 开机到第一次睡眠的 394 s，即第一次睡眠后再没有帧。
   - 以前的镜像每次唤醒都判为异常并重载固件（`wake=3/0/3/3`、`4/0/4/4`、`6/0/6/6`、`10/0/10/10`），触摸能恢复；现在三次全判为正常，一次都没重载。
   - 原因：`GopFramebuffer 0b9eb64` 的 `setPanelOffState(0)` 先于 `sheng_touch_post_display_wake()` 通知触摸线程，触发 `TouchLidRebuild`，把 `lastCounter` 重置为 `0xffffffff`；唤醒检查用"计数器不等于 `lastCounter`"判断扫描是否在跑，于是恒为真。
-  - **未解释**：睡眠前的 46965 帧里，内核没有记录过一次手指接触（没有 `sheng touch` 唤醒日志）。可能是当时没碰屏幕，也可能是识别失败，需要冷启动后手指按住再读 `kern.unixnu_touch_diag`。
+  - **更正**：原先以"没有 `sheng touch` 日志"推测睡眠前没认到手指，不成立。后来的镜像正常识别上千帧时，这条日志同样不出现。
 - **拓展坞：角色、DP、端口供电三层正常，故障在枚举层（根因未定）**：
   - `role n=1` 稳定，`ucsi` 伙伴为 UFP 且 USB=1；`dp alt=0 active=0`；根口与全部 Hub 端口 `kPowerStateOn` 99%。因此方案里的改动 A、B、C 不是本次主因（A、B 仍是真实缺陷）。
   - 坞的两个一级 Hub（`05e3:0625`、`05e3:0610`）正常。下游的二级 Hub `05e3:0608`、网卡 `0bda:8156/8151`、T7 `04e8:4001` 都被看到，但只有设备描述符能读成功（首次还常失败），之后的字符串、BOS、配置描述符全部在 SETUP 阶段 `cc=4`（共 69 次），USB 2.0 和 USB 3.0 一样，所以没有驱动接手（`configuration descriptor is invalid`）。
