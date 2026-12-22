@@ -71,3 +71,9 @@
 ## Hub 下游 `cc=4`（2026-12-22）
 
 - [x] 本地修复 `QcomDwc3 @ dbc4289`：默认 quirks `0x40e`（bit10 HS Hub 稳定项）、`walkHostTreePower` 不再在枚举期抢改 Hub 下游口/未枚举设备电源态、`ir1` 排空空转修复、USB 2.0 根口 `p1` U3 唤醒兜底。已编入 `usbhostfix9-dispfix1-audiofix5` 12G RELEASE 并通过离线审计；待实机验证，未推送上游。
+
+## dispfix1 开机卡苹果 Logo（2026-12-22）
+
+- [x] 根因：`dpu9ScanoutReleased()`（`ops->scanoutReleased` hook）反调 `native_dpu_scanout_released()`，后者又调用该 hook，首帧 latch 时互相递归导致内核栈溢出。
+- [x] 本地修复 `UniXNU-sheng @ 3d79b0b`（hook 不再反调）+ `GopFramebuffer @ 3c25590`（`latchTick()` 统一走 `native_dpu_scanout_released()`）；host 单测全部 PASS。
+- [x] 已重编 `usbhostfix9-dispfix2-audiofix5` 12G RELEASE 并离线审计 PASS，打包至 `/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix9-dispfix2-audiofix5-12g-20261222/`（`boot-12gb.img` sha256 `9f653f94…`，`payload.img` sha256 `138afb64…`）；尚未实机验证，未推送上游。dispfix1 请勿再刷。

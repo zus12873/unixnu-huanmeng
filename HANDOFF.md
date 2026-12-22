@@ -2,7 +2,30 @@
 
 更新于：2026-12-22
 
-### 0-build-usbhostfix9-dispfix1-audiofix5-12g-20261222. Hub 下游 `cc=4` 修复（`QcomDwc3 @ dbc4289`）+ 唤醒闪屏/触控 + DPU9 #8/#9 的 12G RELEASE 构建、离线审计与打包（`Not run on hardware`）
+### 0-build-usbhostfix9-dispfix2-audiofix5-12g-20261222. 修复 dispfix1 开机卡苹果 Logo 的 DPU9 互相递归，重编 12G RELEASE、离线审计与打包（`Not run on hardware`）
+
+- **现象**：`usbhostfix9-dispfix1-audiofix5` 新镜像开机稳定卡在苹果 Logo 进度条开头。
+- **根因（互相递归 → 内核栈溢出）**：`UniXNU-sheng @ e0405b0` 的 `dpu9ScanoutReleased()`（`ShengDpu9Backend.cpp`，注册为 `ops->scanoutReleased` 回调）末尾调用了 `native_dpu_scanout_released()`；而 `GopFramebuffer` 的 `native_dpu_scanout_released()` 本身就会调用 `ops->scanoutReleased()`。首帧 latch 时 `dpu9PollLatched()` 调用 `native_dpu_scanout_released()` → `dpu9ScanoutReleased()` → `native_dpu_scanout_released()` → … 无限互调，打爆内核栈。
+- **修复（本地提交，未推送）**：
+  - `UniXNU-sheng main @ 3d79b0b`：删除 `dpu9ScanoutReleased()` 中对 `native_dpu_scanout_released()` 的反调，该 hook 只释放 `waitCoord` 槽位；`dpu9PollLatched()`、`dpu9Blank()`、`dpu9Stop()` 仍照常调用 `native_dpu_scanout_released()`。同步更新 host 单测 `sheng_dpu9_backend_host.cpp`（hook 不再回调）。
+  - `GopFramebuffer local/wait-awake-sleep-guard @ 3c25590`：`latchTick()` 原来在有 hook 时直接调用 `ops->scanoutReleased()`（跳过 Adreno 唤醒），改为无条件调用 `native_dpu_scanout_released()`，由它调用 hook 一次后再唤醒 Adreno 等待者。保留 `0b9eb64` 的唤醒清黑屏与触控通知。
+- **主机单测**：`check-dpu9-backend-host.py`（ASan+UBSan）PASS、`test_sm8550_dpu9` PASS、`check-scaled-swap.py` PASS、`QcomDwc3 ucsi_host` PASS。
+- **构建盘**：T7 重新插入后 `/Volumes/UniXNUBuild` 处于失效挂载（APFS superblock 无效），已 `hdiutil detach` 后重新 attach `/Volumes/12873/UniXNU-build.sparsebundle`，恢复可写。
+- **构建**：`release-build-fix9-dispfix2-audiofix5.log`，带 `--data-ramdisk data.daily-39f9ad3f.dbr`，`--local-module` 锁定 `GopFramebuffer @ 3c25590`，BUILD_EXIT=0。构建后 `UniXNU/drivers/GopFramebuffer` 恢复为 `local/wait-awake-sleep-guard @ 3c25590`。`package.manifest.json` revisions：`driver:GopFramebuffer=3c25590`、`package:device=3d79b0b`、`driver:QcomDwc3=dbc4289`、`kit:Sm8550Platform=7496bd5`、`driver:Ath12kWifi=3c88f01`、`driver:QcomIris=3a17f47`。
+- **离线二进制/启动镜像审计（全部 PASS）**：
+  - `ShengDpu9Backend.o` 中 `dpu9ScanoutReleased` 仅 24 B（`bti c; cbz; add #0x13c; mov #1; ldadd; ret`），无任何 `bl`，对 `_native_dpu_scanout_released` 的重定位只出现在 `dpu9Stop`、`dpu9Blank`、`dpu9PollLatched` → **零递归**；链接后内核同函数 24 B 且逐字节一致（dispfix1/fix8 为 36 B）。内核中 `dpu9PollLatched` 的 `bl` 目标为 `_native_dpu_scanout_released`，`dpu9Blank`/`dpu9Stop` 同样调用它。
+  - `NativeLegacyDisplay.o` 的 `latchTick` 内联了 `native_dpu_scanout_released`：加载 `gDpuBackendOps` → `ldr [x8,#0x60]`（`scanoutReleased`）→ `blraa` 调用 hook 一次 → `bl _native_adreno_scanout_released`；内核 `latchTick` 同样（3028 B，与 .o 同尺寸）。`native_dpu_scanout_released` 本身先调 hook 再调 Adreno，无锁、无重入问题。
+  - `directToBoot` 760 B 含 `PE_current_console` → `native_legacy_fill_pixels` → `dsb sy`（`clearBootFbBlack`，与 dispfix1 一致，fix8 仅 176 B）；`_sheng_touch_lid_changed` 3 处调用重定位仍在。
+  - USB：`applyDwc3HostQuirks` 含 `mov w8, #0x40e`，`walkHostTreePower` 2156 B，与 dispfix1 相同（`QcomDwc3 @ dbc4289`）。
+  - 音频：`stock-audio.json` `manifest_sha256=21bd3e10…`，`dax_tuning/profile/clarity=null`、`dax_overrides={}`，7 项 `dap_overrides` 均 `applied=0`，`calibration_blocks=162`；`kernel.macho.gpuaddon`（`NGPUADD2`，35,526,784 B）含 `bin/unixnu-corefp-helper`、plist 与 6/6 `lib/corefp/*.so`。
+  - 启动参数：`boot.img` 内 `UNXNFAT1` 分块 ramdisk 解码后 sha256 与 `payload.img` 完全一致（`138afb64…`），`unixnu.toml` 与内核一致；默认 `xnu` 条目含 `dp=3 gpu-acd=1 gpu-ifpc=1`，`theme = "oc-like"`；`data-reset=` 仅在 `install` 条目的 `confirm_args`，默认启动不清 Data。`scratch-data.img` 仍为 `39f9ad3f…`。
+- **独立更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix9-dispfix2-audiofix5-12g-20261222/`（沿用 dispfix1/fix8 目录结构，`SHA256SUMS.txt` 28/28 OK，`.bat`/`.ps1`/README 保持 CRLF；dispfix1 与 `usbhostfix8` 目录未改动）：
+  - `fastboot/boot-12gb.img` 90,865,664 B，sha256 `9f653f94d7d328184358c38d0a7ee3d4c55458b0a04a41041c1a74878900ca5b`
+  - `payload.img`（构建目录）268,435,456 B，sha256 `138afb640a4df93aac939dd6b865c3e37bda94d34b1a066d222b53d4774fe5ba`
+  - `EFI/UniXNU/Payloads/kernel.macho` 147,177,472 B，sha256 `95b7ef185aed10b9144236285a0a7d7449d9c03283fa289fbc5d75835c010295`
+- **待办**：尚未实机验证；dispfix1 会开机卡死，请勿再刷。
+
+### 0-build-usbhostfix9-dispfix1-audiofix5-12g-20261222. Hub 下游 `cc=4` 修复（`QcomDwc3 @ dbc4289`）+ 唤醒闪屏/触控 + DPU9 #8/#9 的 12G RELEASE 构建、离线审计与打包（`Not run on hardware; boot hang, superseded by 0-build-usbhostfix9-dispfix2-audiofix5-12g-20261222`）
 
 - **Hub 下游 `cc=4` 根因与修复**（`QcomDwc3` `local/usb-host-fix-20261221 @ dbc4289`，`/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomDwc3`，本地提交未推送）：
   - 根因：① 默认 `usb-host-quirks=0x0e` 未开启 bit10，DWC31 缺少 HS Hub 所需的 `GCTL.U2RSTECN` / `GUCTL1.TX_IPGAP_LINECHECK_DIS` / `GUCTL1.RESUME_OPMODE_HS_HOST`；② `walkHostTreePower()` 每 250 ms 对 Hub 下游 `AppleUSBHostPort` 反复强制/重申电源态，并会对尚未枚举（`idVendor` 未填充）的 `IOUSBHostDevice` 改电源态，与 `AppleUSBHostPort::cableChangeOccurred`、端口复位/枚举及 EP0 `GET_DESCRIPTOR(18)` 竞争，导致 Hub 下游设备 `cc=4`。
