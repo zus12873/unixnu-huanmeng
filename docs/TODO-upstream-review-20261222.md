@@ -37,7 +37,7 @@
 - **根因与修复**：
   - **闪苹果加载画面**：`NativeLegacyDisplay.cpp` 在 blank swap（原 1862 行）、copy fallback（原 1980 行）和 `stop()` 中先调 `directToBoot()` 将 DPU 切回从未清空的 boot GOP framebuffer（`kBootIova`），再填黑/拷帧。已改为 blank swap 先填黑 + `dsb sy` 再 `directToBoot()`，并在 `directToBoot()` 内部增加 `bootFbCleared` 守卫，首次切回前强制清空为黑屏。
   - **唤醒后触控失灵**：① `TouchProbe.cpp` 在 `TouchDisplayWake` 走 `!healthy -> restoreScan(true)` 后直接 `continue` 跳过了 `touch_lid_feed_step` 与 `syncModes()`，且未清理重载期间锁存的 TLMM IRQ / 检查已拉高的上升沿引脚；已改为清 IRQ 锁存、若引脚已拉高即补发 `TouchFrameReady`，并继续走完 `lidFeed` 与 `syncModes()`。② `NativeLegacyDisplay.cpp` 翻转 `native_legacy_panel_off` 时此前从未通知 `TouchProbe`，已通过 `setPanelOffState()` 在状态变化时调用弱符号 `sheng_touch_lid_changed()` 立即唤醒触控线程。
-- **构建状态**：因外接构建盘 `/Volumes/12873` 与 `/Volumes/UniXNUBuild` 未挂载，暂未构建新 12G RELEASE 镜像；插盘后可基于 `usbhostfix8 + audiofix5` 直接增量编译打包。
+- **构建状态（2026-12-22 12:02 UTC+8 更新）**：已连同 Hub 下游 `cc=4` 修复（`QcomDwc3 @ dbc4289`）构建 12G RELEASE（`release-build-fix9-dispfix1-audiofix5-r2.log`，`--local-module` 锁定 `GopFramebuffer @ 0b9eb64`），离线二进制/启动镜像审计全部 PASS，已打包至 `/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix9-dispfix1-audiofix5-12g-20261222/`（`boot-12gb.img` sha256 `0ab0a266…`，`payload.img` sha256 `6b809c49…`）；尚未实机验证。
 
 ## P2：本地评估与增量同步（低紧迫度或已大部分缓解）
 
@@ -67,3 +67,7 @@
 - [ ] **原审查第 4 项**：`fetch-sheng-dts.py` 缓存未绑定 commit 且无重试（上游未修；本地开发低影响）。
 - [ ] **原审查第 5 项**：`components.toml` 与 git submodule 版本偏差（上游未修；本地构建以实际 submodule/deps 为准）。
 - [ ] **原审查第 7 项**：`ShengDpu9Backend.cpp` 动态刷新率 / VFP DCS 桩实现（上游未修；按需再做）。
+
+## Hub 下游 `cc=4`（2026-12-22）
+
+- [x] 本地修复 `QcomDwc3 @ dbc4289`：默认 quirks `0x40e`（bit10 HS Hub 稳定项）、`walkHostTreePower` 不再在枚举期抢改 Hub 下游口/未枚举设备电源态、`ir1` 排空空转修复、USB 2.0 根口 `p1` U3 唤醒兜底。已编入 `usbhostfix9-dispfix1-audiofix5` 12G RELEASE 并通过离线审计；待实机验证，未推送上游。

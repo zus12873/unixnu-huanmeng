@@ -2,7 +2,32 @@
 
 更新于：2026-12-22
 
-### 0-dpu9-sync-wake-flash-touch-fix-20261222. 上游复核 + DPU9 缓冲同步（#8/#9）与实机唤醒闪屏/触控失灵修复（`Host-tested, pending external disk for 12G RELEASE build`）
+### 0-build-usbhostfix9-dispfix1-audiofix5-12g-20261222. Hub 下游 `cc=4` 修复（`QcomDwc3 @ dbc4289`）+ 唤醒闪屏/触控 + DPU9 #8/#9 的 12G RELEASE 构建、离线审计与打包（`Not run on hardware`）
+
+- **Hub 下游 `cc=4` 根因与修复**（`QcomDwc3` `local/usb-host-fix-20261221 @ dbc4289`，`/Volumes/UniXNUBuild/fulltest-deps-20261221/QcomDwc3`，本地提交未推送）：
+  - 根因：① 默认 `usb-host-quirks=0x0e` 未开启 bit10，DWC31 缺少 HS Hub 所需的 `GCTL.U2RSTECN` / `GUCTL1.TX_IPGAP_LINECHECK_DIS` / `GUCTL1.RESUME_OPMODE_HS_HOST`；② `walkHostTreePower()` 每 250 ms 对 Hub 下游 `AppleUSBHostPort` 反复强制/重申电源态，并会对尚未枚举（`idVendor` 未填充）的 `IOUSBHostDevice` 改电源态，与 `AppleUSBHostPort::cableChangeOccurred`、端口复位/枚举及 EP0 `GET_DESCRIPTOR(18)` 竞争，导致 Hub 下游设备 `cc=4`。
+  - 4 项修复：
+    1. 默认 quirks 改为 `0x40e`（开启 bit10 HS Hub 稳定项，仍可由 `usb-host-quirks` 覆盖）；
+    2. `walkHostTreePower()` 仅对根口（`depth==0`）保留强制 PM 路径，Hub 下游口只在首次且 `curPs<3` 时走 `makeUsable`/`changePowerStateTo`，不再越权直接 `setPowerState()` 或周期重申；`IOUSBHostDevice` 仅在 `idVendor` 已存在时才推进电源态；
+    3. `serviceSecondaryInterrupts()` `ir1` 排空循环去掉 `&& !(normal[0] & 1u)`，避免 `IMAN` IP 置位时持续空转；
+    4. `ringDoorbell()` U3 防护补上 USB 2.0 根口 `p1` 处于 U3 时的唤醒（写 `PLS=15` 恢复 + 20 ms，再清 PLS + 200 µs），原先只处理 `p2`。
+  - 主机单测：`ucsi_host` ASan+UBSan PASS（上一轮）。
+- **同时包含的提交**：`GopFramebuffer` `local/wait-awake-sleep-guard @ 0b9eb64`（唤醒清黑屏 + `sheng_touch_lid_changed` 通知）、`UniXNU-sm8550-common @ 7496bd5`、`UniXNU-sheng @ e0405b0`（DPU9 #8/#9 + TouchProbe 唤醒恢复）、`Ath12kWifi @ 3c88f01`、`QcomIris @ 3a17f47`、`UniXNU @ 7b998687`；保留 `usbhostfix8 + audiofix5` 基线与 12 月 4 日原厂音频 manifest（`21bd3e10…`）、CoreFP。
+- **构建**：第一次 `release-build-fix9-dispfix1-audiofix5.log` 因 submodule 同步把 `GopFramebuffer` 回退到 `0bf473b`，已作废；改用 `--local-module GopFramebuffer=/Volumes/UniXNUBuild/fulltest-deps-20261221/GopFramebuffer` 重编为 `release-build-fix9-dispfix1-audiofix5-r2.log`，2026-12-22 12:02 (UTC+8) 完成，带 `--data-ramdisk data.daily-39f9ad3f.dbr`（保留 seed `39f9ad3f…`）。构建后 `UniXNU/drivers/GopFramebuffer` 仍为 `local/wait-awake-sleep-guard @ 0b9eb64`。`package.manifest.json` `revisions`：`driver:GopFramebuffer=0b9eb64`、`driver:QcomDwc3=dbc4289`、`kit:Sm8550Platform=7496bd5`、`package:device=e0405b0`、`driver:Ath12kWifi=3c88f01`、`driver:QcomIris=3a17f47`。
+- **离线二进制/启动镜像审计（全部 PASS）**：
+  - `NativeLegacyDisplay.o` 含 `U _sheng_touch_lid_changed` 调用重定位，`directToBoot()` 内联了 `clearBootFbBlack()`（`PE_current_console` 校验 → `native_legacy_fill_pixels` → `dsb sy` → 置 `bootFbCleared`）；链接后 `kernel.macho`（payload 内）`directToBoot()` 760 B，与该 `.o` 190 个指令字中 178 个完全一致（差异为重定位），而 fix8 内核同函数仅 176 B → 确认编入 `0b9eb64`；`_native_dpu_scanout_released`、`_sheng_touch_lid_changed` 在内核符号表中存在。
+  - DPU9/触控：`ShengDpu9Backend.o` 的 `dpu9Present`（4400 B）、`dpu9PollLatched`（356 B）、`dpu9ScanoutReleased`（60 B）与内核尺寸一致且高度吻合（fix8 分别为 4392/300/36 B）；`TouchProbe.o` `touchThread` 9696 B 与内核一致（fix8 9624 B）。
+  - USB：`QcomDwc3.o` `applyDwc3HostQuirks` 含 `mov w8, #0x40e` 及 bit10 分支写 `GCTL+0x110`/`GUCTL1+0x11c`；`walkHostTreePower` 2156 B 与内核一致（fix8 2064 B）；`secondaryTimerAction` 2604 B 与内核一致（fix8 2612 B）；`ringDoorbell` 504 B 与内核一致（fix8 404 B），含 `mov w9,#0x1e0`（`PLS=15`）与 `IODelay(20000)`。
+  - 音频：`stock-audio.json` `manifest_sha256=21bd3e10…`，`dax_tuning/profile/clarity=null`、`dax_overrides={}`，7 项 `dap_overrides` 均 `applied=0`，`calibration_blocks=162`。CoreFP：`kernel.macho.gpuaddon`（`NGPUADD2`，35,526,784 B）含 `bin/unixnu-corefp-helper`、`org.unixnu.corefp-helper.plist` 与 6/6 `lib/corefp/*.so`。
+  - 启动参数：解包 `boot.img` 内嵌 `UNXNFAT1` ramdisk（解码后 sha256 与 `payload.img` 完全一致 `6b809c49…`），其 `unixnu.toml` 与 `payload.img` 内一致；默认 `xnu` 条目含 `dp=3 gpu-acd=1 gpu-ifpc=1`，`theme = "oc-like"`；`data-reset=` 仅出现在 `install` 条目的 `confirm_args = ["data-reset=1"]`（与 fix8 相同），默认启动不会清 Data。
+- **独立更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix9-dispfix1-audiofix5-12g-20261222/`（沿用 fix8 目录结构，`SHA256SUMS.txt` 28/28 OK，`.bat`/`.ps1`/README 保持 CRLF；旧 `usbhostfix8` 目录未改动，28/28 OK）：
+  - `1-Update-MacOS-Payloads-usbhostfix9-dispfix1-audiofix5-12g-20261222.bat` + `README-USBHOSTFIX9-DISPFIX1-AUDIOFIX5-12G.txt`
+  - `fastboot/boot-12gb.img` 90,865,664 B，sha256 `0ab0a266c8d1017d9793bc5ca4e6a147c765bd2053a5247ecef9ba0157ca9b1d`
+  - `payload.img`（构建目录）268,435,456 B，sha256 `6b809c49af515255f139585849a0e86d5c2562232c41f305cf32a4c9c34cdbc1`
+  - `EFI/UniXNU/Payloads/kernel.macho` 147,177,472 B，sha256 `2ebf0bbc59ef3c8af473d465161d564e566908b14d60e0573ee63479e6ee1eea`；`gpuaddon` `9c877651…`、`trustcache` `2fc25f83…`、`scratch-data.img` `39f9ad3f…`（保留 Data seed）
+- **待办**：尚未实机验证；需在平板上验证 Hub 下游设备枚举、唤醒闪屏/触控恢复与 DPU9 同步。
+
+### 0-dpu9-sync-wake-flash-touch-fix-20261222. 上游复核 + DPU9 缓冲同步（#8/#9）与实机唤醒闪屏/触控失灵修复（`Host-tested; superseded by 0-build-usbhostfix9-dispfix1-audiofix5-12g-20261222`）
 
 - **上游进度复核（2026-12-22 09:00 UTC+8）**：与 08:45 核查一致，6 个上游仓库 HEAD 无新增提交（`UniXNU @ 6281515`、`UniXNU-sheng @ 70a7880`、`NativeMetal @ 7b8620c`、`Adreno740 @ 0bd6c5e`、`UniXNU-sm8550-common @ 507be68`、`AppleKeyStoreState @ f08daaa`），审查第 8、9 项及本次唤醒问题均未修复。
 - **代码改动（本地提交，未推送远端；零 AI 署名；保留 `usbhostfix8 + audiofix5` 基线）**：
