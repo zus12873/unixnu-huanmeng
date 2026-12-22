@@ -2,6 +2,24 @@
 
 更新于：2026-12-22
 
+### 0-pr-usb-touch-20261223. `kbfix1` 实机通过，三个 PR 已推送（用户 2026-12-23 同意）
+
+- **`kbfix1` 实机（`On hardware`，2026-12-22 08:20–08:28）**：键盘 `1a2c:7782` 接在绿联坞上，传输错误 0、重置 0，用户确认不再闪；`guctl3=560c`。T7 直插 5 Gbps。坞反面插入（日志 `dwc3: plug turned, rev=0`）USB3 正常，插入后 5 min 传输错误、读写错误、超时均为 0。08:22 的 2 条 `I/O error` 是直接拔 T7 产生的。
+  - 反面 USB3 可用，所以"问题 1"的假设 ①（反面有问题）基本排除，剩供电和角色切换。
+  - 该坞的 `charger_diag` 接口电压读数为 0.05 V，无效，没有量到它带 T7 的电流。
+- **PR**：
+
+  | PR | 内容 | 状态 |
+  |---|---|---|
+  | `UniXNU/ArmDTPlatform#4` | USB 设备挂到硬件上级的电源节点（`3f19fa8`） | Open |
+  | `UniXNU/UniXNU-sheng#285` | 触摸唤醒检查、恢复、`[touch state]`（4 个提交，`d4561ec`） | Open，远端 porting-record 通过 |
+  | `UniXNU/QcomDwc3#5` | 追加 `f6b186d`：有电源层级时不再强制供电；正文已更新 | Draft，等 Device 模式复测 |
+
+  - 三个分支 `pr-ci-gate.sh` 均为 0；用本机构建树的内核参数加 `-Werror` 编译通过（`#5` 含新旧两种类布局）。
+  - 合并处理：`6555849` 在 `#5` 分支上手工移植；触摸修复与上游冲突，补上 `e0405b0` 里的触摸部分后与实机版本的唤醒代码逐行一致。
+  - 新建 fork `zus12873/ArmDTPlatform`。工作树：`ArmDTPlatform-pr-usb-power-parent/`、`UniXNU-sheng-pr-touch-wake/`。
+- **暂不提 PR，等上机**：`UniXNU-sheng @ aeaaed7`（HDMI 黑屏）、`039f293`（睡眠保持坞的 USB3，只验证过一次）、`QcomDwc3 @ 7db5f06`（4 通道后重启 USB3）、`3280add`（插拔日志）、调音切换 `9eb9c89`、音频诊断 `f609de9`。`eda695f` 不需要提：`#5` 从未清除那一位。
+
 ### 0-kbfix1-20261222. 坞上低速键盘反复重连修复 + 插拔日志，已打包（`Not run on hardware`）；平板对坞供电测量
 
 - **内容**：在 `replugfix1` 基础上只换 `QcomDwc3 @ 3280add`（`eda695f` 键盘修复 + `3280add` 插拔日志）。根因见下一条的"问题 3"。
