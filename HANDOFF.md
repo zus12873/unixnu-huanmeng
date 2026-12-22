@@ -2,6 +2,28 @@
 
 更新于：2026-12-22
 
+### 0-build-usbhostfix10-dispfix2-audiofix5-12g-20261222. 修复 Hub 下游端口挂起导致 `cc=4`（`0xe00002ed`），重编 12G RELEASE、离线审计与打包（`Not run on hardware`）
+
+- **现象**：`usbhostfix9-dispfix2-audiofix5` 正常进桌面且 USB 2.0 根口与 VIA Hub 本身可枚举，但 Hub 下游设备（键鼠/U盘等）在枚举期间仍出现 `cc=4`（`0xe00002ed`）。
+- **根因**：`usbhostfix9`（`QcomDwc3 @ dbc4289`）将 `walkHostTreePower()` 的强制 `setPowerState(3)` 路径限制在根口（`depth == 0`），Hub 下游端口（`AppleUSB20HubPort` / `AppleUSB30HubPort`）降级为仅调用 `makeUsable()` / `changePowerStateTo(3)`。在 `IOPMrootDomain` 维持 `ChildrenPowerState = 0` 时，全部 9 个 VIA Hub 下游端口有 99%–100% 的时间停留在 `kPowerStateSleep`，在设备枚举中途挂起下游端口并触发 `cc=4`。
+- **修复（本地提交，未推送）**：
+  - `QcomDwc3 local/usb-host-fix-20261221 @ 61bc36d`：
+    - 新增 `portHasUnnamedDevice(IOService *port)`，检测正在枚举、尚未填入 `idVendor` 的 `IOUSBHostDevice` 子节点。
+    - 取消 `walkHostTreePower()` 中 `AppleUSBHostPort` 的 `depth == 0` 限制：所有 `AppleUSBHostPort`（根口 + Hub 下游口）在 `!portHasUnnamedDevice(svc)` 时均执行成对平衡的 `powerStateWillChangeTo(kIOPMPowerOn, 3)` / `setPowerState(3)` / `powerStateDidChangeTo(kIOPMPowerOn, 3)` 及 `makeUsable()` / `changePowerStateTo(3)` / `changePowerStateToPriv(3)`（`kShengPmForcedKey` 护栏一次），并在后续 `curPs < 3` 时安全重断言（`isRootPort || !portHasUnnamedDevice(svc)`），既保持 Hub 下游口常醒又不与 EP0 `GET_DESCRIPTOR(18)` 竞争。
+    - 在 `applyDwc3HostQuirks` 的 `quirks` bit 10（默认 `0x40e`）下清除 `GUCTL3` bit 14（`SPLITDISABLE`），兼容 HS Hub 下游的 LS/FS split-transaction 设备。
+  - 主机单测：`clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I. tests/ucsi_host.cpp` PASS。
+- **构建**：`release-build-fix10-dispfix2-audiofix5.log`，`QCOM_DWC3_DIR` / `ATH12K_WIFI_DIR` + `UNIXNU_COREFP_LOCAL_DIR=UniXNU/.cache/corefp` + `--data-ramdisk data.daily-39f9ad3f.dbr` + `--local-module` 锁定 `QcomDwc3 @ 61bc36d`、`GopFramebuffer @ 3c25590`、`Ath12kWifi @ 3c88f01`、`QcomIris @ 3a17f47`、`Sm8550Platform @ 7496bd5`，`BUILD_EXIT=0`。`package.manifest.json` revisions：`driver:QcomDwc3=61bc36d`、`driver:GopFramebuffer=3c25590`、`package:device=3d79b0b`、`kit:Sm8550Platform=7496bd5`、`driver:Ath12kWifi=3c88f01`、`driver:QcomIris=3a17f47`。
+- **离线二进制/启动镜像审计（全部 PASS）**：
+  - USB（`61bc36d`）：`applyDwc3HostQuirks`（568 B）含 `mov w8, #0x40e`、`tbz w21, #10` 与 `and w10, w10, #0xffffbfff`（清除 `GUCTL3.SPLITDISABLE`）；`walkHostTreePower`（2340 B）含 3 处 `bl __ZL20portHasUnnamedDeviceP9IOService`（348 B）。
+  - 显示/触控（`dispfix2` 完整保留）：`dpu9ScanoutReleased` 24 B、0 处 `bl`（零递归）；`directToBoot` 760 B 含 `PE_current_console` → `native_legacy_fill_pixels`（`clearBootFbBlack`）→ `flip`；`_sheng_touch_lid_changed` 在位。
+  - 音频与 CoreFP（`audiofix5` 完整保留）：`stock-audio.json` `available=true`、`manifest_sha256=21bd3e10d02475347c7ac3db3e44850ec6bb458662c53bd57d060001eee8d3c2`；`kernel.macho.gpuaddon`（`NGPUADD2`，35,526,784 B）含 `bin/unixnu-corefp-helper`、`Library/LaunchDaemons/org.unixnu.corefp-helper.plist` 及 6/6 `lib/corefp/*.so`。
+  - 启动镜像与数据盘：`unixnu.toml` 含 `dp=3 gpu-acd=1 gpu-ifpc=1`、`theme = "oc-like"`、默认 `xnu` 条目无 `data-reset=`；`scratch-data.img` 保留原种子（`39f9ad3f8a358798ec1819871c6556c7fe7271414dd5b551d105803e9b617187`）。
+- **打包目录**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix10-dispfix2-audiofix5-12g-20261222/`（`SHA256SUMS.txt` 28/28 校验通过；主脚本 `1-Update-MacOS-Payloads-usbhostfix10-dispfix2-audiofix5-12g-20261222.bat`，未改动既有 `usbhostfix9` 目录）。
+  - `EFI/UniXNU/Payloads/kernel.macho`（sealed）：`5af583abe389e76c1c08bcd1568a4419a089501bf5c8301705b4cff856049d4b`（unsealed：`975ea3d0e5e1514e9744fdcb122013fd0060901b21f83aa8ab9ce1305eb32018`）
+  - `EFI/UniXNU/Payloads/kernel.macho.gpuaddon`：`9c877651c80e7227a61359ce99eb2febfa24068011338d06b0f97ff5109fc0ac`
+  - `fastboot/boot-12gb.img`：`339cfcaa6d91220d6269f0613dd70a6cdc2c8aea7c9d15e8f956315ed1dfeff2`
+  - `payload.img`：`7602d5ab7006effd6e960c1f2e5dfdab5f6eb57099f020e845554482b7c1f3f9`
+
 ### 0-build-usbhostfix9-dispfix2-audiofix5-12g-20261222. 修复 dispfix1 开机卡苹果 Logo 的 DPU9 互相递归，重编 12G RELEASE、离线审计与打包（`Not run on hardware`）
 
 - **现象**：`usbhostfix9-dispfix1-audiofix5` 新镜像开机稳定卡在苹果 Logo 进度条开头。
