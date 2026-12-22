@@ -2,6 +2,23 @@
 
 更新于：2026-12-22
 
+### 0-kbfix1-20261222. 坞上低速键盘反复重连修复 + 插拔日志，已打包（`Not run on hardware`）；平板对坞供电测量
+
+- **内容**：在 `replugfix1` 基础上只换 `QcomDwc3 @ 3280add`（`eda695f` 键盘修复 + `3280add` 插拔日志）。根因见下一条的"问题 3"。
+- **构建**：`scripts/build-12g-release.sh kbfix1b`，`BUILD_EXIT=0`（第一次 `kbfix1` 卡在经代理读取 IPSW 的死连接上，停掉重来）。内核 `applyDwc3HostQuirks` 已核对：对 `0x60c` 只有置位 `0x4000`，没有清除指令。启动参数 969 B，无 `data-reset`。
+- **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-kbfix1-12g-20261222/`，32 个文件校验通过；sealed `kernel.macho` `dbecc902…`，`boot-12gb.img` `f74ca5e3…`。
+- **看插拔日志**：平板上 `/usr/bin/log show --last boot --predicate 'eventMessage CONTAINS "dwc3:"'`，每行有角色、朝向 `rev`、`usb3`、DP 状态。
+- **平板对坞供电（`On hardware`，坞无外接电源，读 `kern.unixnu_charger_diag` 的 `mv/ma`，约 30 s 更新一次）**：
+
+  | 坞上负载 | 接口电压 | 接口电流 |
+  |---|---|---|
+  | 空坞 | 5047 mV | 259 mA |
+  | iPhone（08:07:01） | 5050 mV | 603 mA |
+  | iPhone（08:07:32） | 5047 mV | 362 mA |
+
+  - 0.6 A 以内电压不掉。负载还不够大，没有测到上限；T7 出错时没有记录这两个值。
+  - 对外升压由 PM8550B 提供，Linux `qcom_usb_vbus-regulator.c` 列出 `BST_ILIM_SEL`（基址 + `0x53`，低 3 位）为 1.0/1.25/1.5/1.75/2.0/2.5/3.0/3.5 A。本机当前档位、基址和 AP 是否有写权限都未查；小米驱动里没有找到可调上限的属性。没有写过任何供电寄存器。
+
 ### 0-replugfix1-20261222. 一线通换回拓展坞后 HDMI 黑屏、坞上 USB 全失效：根因与修复（`Not run on hardware`）
 
 - **触发条件**：先用占满 4 条通道的一线通显示器（4K60），再换回拓展坞（2 通道 DP + USB3）。与切换快慢无关：实机那次间隔 5 s，之后重插两次也不恢复。
@@ -33,7 +50,7 @@
 - **问题 1 的第三个假设**：那两次插入 T7 都在坞上、坞没有供电，USB2 Hub 同时出错重置，也可能是同一个供电原因。先在坞有供电时重测快速插拔，再决定要不要改驱动。
 - **问题 3：坞上的低速键盘反复断开重连（根因已定位，修复未上机）**。
   - 现象（`On hardware`，07:44，坞有供电）：`Gaming Keyboard` `1a2c:7782`，1.5 Mbps，中断端点 `0x82` 每 80 ms 一次传输错误，连错 10 次后被重置，约每秒重新枚举一次。几分钟内 `0x82` 出错 477 次、重置 44 次。
-  - 根因：`QcomDwc3 @ 61bc36d` 在默认 quirks（bit 10）里清除了 `GUCTL3` bit 14 `SPLITDISABLE`。这一位关闭的是 split **boundary**，不是 split 事务；本核心复位值就是 1（旧日志 `guctl3=560c`，现在 `160c`）。Linux 绑定文档 `snps,dis-split-quirk`：置位才能避免 usbhid 的 `-EPROTO`。第 103 行附近"清除它以兼容 LS/FS"的说法是错的。
+  - 根因：`QcomDwc3 @ 61bc36d` 在默认 quirks（bit 10）里清除了 `GUCTL3` bit 14 `SPLITDISABLE`。这一位关闭的是 split **boundary**，不是 split 事务；本核心复位值就是 1（旧日志 `guctl3=560c`，现在 `160c`）。Linux 绑定文档 `snps,dis-split-quirk`：置位才能避免 usbhid 的 `-EPROTO`。`usbhostfix10` 一节里"清除它以兼容 LS/FS"的说法是错的。
   - 修复：`local/split-boundary-20261222 @ eda695f`（主机模式下始终置位，测试先失败后通过，150 项）；`3280add` 给角色、PHY 模式、朝向变化各加一行 `dwc3:` 内核日志。工作树 `QcomDwc3-pr-split-boundary/`，基于 `7db5f06`，T7 挂载后要快进合并到 `local/usb-host-fix-20261221`。
   - 影响：`QcomDwc3#5` 的范围止于 `ced84ff`，不含这处错误。
 - **下一步**：平板联网后，记录每次的接头朝向，读 `usb_diag` 的 `core: rev=` 和 `op: p2=` 区分上面两个假设；再给驱动加插拔历史（时间、朝向、角色、PHY 初始化、DP 事件）。
