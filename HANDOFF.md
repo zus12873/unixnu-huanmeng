@@ -2,6 +2,22 @@
 
 更新于：2026-12-22
 
+### 0-evidence-touch-dock-audio-20261222. fix10 实机只读取证：触摸唤醒回归已定位，拓展坞故障定位到枚举层，音频待对照（`On hardware`，只读，未改代码）
+
+- **方案**：[`docs/superpowers/plans/2026-12-22-touch-dock-audio-plan.md`](docs/superpowers/plans/2026-12-22-touch-dock-audio-plan.md)。镜像 `usbhostfix10-dispfix2-audiofix5`，原始输出只放仓库外。
+- **触摸：唤醒后失灵的根因已定位（代码与计数一致，修复未做）**：
+  - `[touch] st=4 fr=46965 err=0 irq=1/48657 wake=3/3/0/0 fw=0x13`，多次读取之间 `fr`/`irq` 不再增长。46965 帧约等于 119 Hz × 开机到第一次睡眠的 394 s，即第一次睡眠后再没有帧。
+  - 以前的镜像每次唤醒都判为异常并重载固件（`wake=3/0/3/3`、`4/0/4/4`、`6/0/6/6`、`10/0/10/10`），触摸能恢复；现在三次全判为正常，一次都没重载。
+  - 原因：`GopFramebuffer 0b9eb64` 的 `setPanelOffState(0)` 先于 `sheng_touch_post_display_wake()` 通知触摸线程，触发 `TouchLidRebuild`，把 `lastCounter` 重置为 `0xffffffff`；唤醒检查用"计数器不等于 `lastCounter`"判断扫描是否在跑，于是恒为真。
+  - **未解释**：睡眠前的 46965 帧里，内核没有记录过一次手指接触（没有 `sheng touch` 唤醒日志）。可能是当时没碰屏幕，也可能是识别失败，需要冷启动后手指按住再读 `kern.unixnu_touch_diag`。
+- **拓展坞：角色、DP、端口供电三层正常，故障在枚举层（根因未定）**：
+  - `role n=1` 稳定，`ucsi` 伙伴为 UFP 且 USB=1；`dp alt=0 active=0`；根口与全部 Hub 端口 `kPowerStateOn` 99%。因此方案里的改动 A、B、C 不是本次主因（A、B 仍是真实缺陷）。
+  - 坞的两个一级 Hub（`05e3:0625`、`05e3:0610`）正常。下游的二级 Hub `05e3:0608`、网卡 `0bda:8156/8151`、T7 `04e8:4001` 都被看到，但只有设备描述符能读成功（首次还常失败），之后的字符串、BOS、配置描述符全部在 SETUP 阶段 `cc=4`（共 69 次），USB 2.0 和 USB 3.0 一样，所以没有驱动接手（`configuration descriptor is invalid`）。
+  - **测试条件不干净**：启动参数里残留 `usb-host-quirks=0x8400`（来源未记录），覆盖了 fix10 默认的 `0x40e`。实测 `gctl=111000`、`guctl=d014802`，即 `DSBLCLKGTNG`、park mode、`SPRSCTRLTRANSEN` 都没开，SMMU 走 `M=0`。这次读到的不是 fix10 默认配置的结果。
+  - 主线 Linux 的 `sm8550.dtsi` 没有要求这三个位，所以不能据此认定它们就是根因。
+- **音频**：Dolby 通路已启用（`dap=0x4615 default=1`），读取时系统音量 25%。镜像里没有导出播放时序和功放计数的 sysctl，本轮拿不到，需要听感对照，并在下个镜像里加诊断。
+- **下一步**：① 清掉残留 `usb-*` 参数后复测坞；② 坞接独立供电、坞插 Mac 各测一次；③ 冷启动后按住屏幕，读触摸诊断；④ 音量和声源对照。之后再改代码。
+
 ### 0-build-usbhostfix10-dispfix2-audiofix5-12g-20261222. 修复 Hub 下游端口挂起导致 `cc=4`（`0xe00002ed`），重编 12G RELEASE、离线审计与打包（`Not run on hardware`）
 
 - **现象**：`usbhostfix9-dispfix2-audiofix5` 正常进桌面且 USB 2.0 根口与 VIA Hub 本身可枚举，但 Hub 下游设备（键鼠/U盘等）在枚举期间仍出现 `cc=4`（`0xe00002ed`）。
