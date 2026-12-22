@@ -2,7 +2,7 @@
 
 更新于：2026-12-22
 
-### 0-usbpm1-daptune1-20261222. 拓展坞下游失败的根因与修复（USB 电源层级），加 Dolby 调音运行时切换（`Not run on hardware`）
+### 0-usbpm1-daptune1-20261222. 拓展坞下游失败的根因与修复（USB 电源层级），加 Dolby 调音运行时切换（冷启动插坞 `On hardware` 通过，其余待测）
 
 - **拓展坞根因**：XNU 默认的 `IOPlatformExpert::PMRegisterDevice()` 把所有设备都挂在根电源域下，按层级挂接是平台驱动的职责，`ArmDTPlatform` 一直没有覆盖它。
   - `AppleUSBHostPort` 空着时自己请求供电，有设备后放掉请求，改由设备（它的电源子节点）请求。平铺时这个请求到不了端口，端口随即睡眠。
@@ -16,6 +16,8 @@
 - **调音切换**（`UniXNU-sheng @ 9eb9c89`）：清单新增 `dax_alternates`；`kern.unixnu_dap_tuning`（root，重启失效）0 = 现状，1 = `speaker_landscape`，2 = 横屏中高频 + 现有低音。真实 ACDB 生成比对：图、校准、使能数据与上一镜像逐字节相同；三组参数项一致。清单 `/Volumes/UniXNUBuild/stock-audio-sheng/manifest-switch.json`（`262526ba…`）。
 - **构建**：`scripts/build-12g-release.sh usbpm1-daptune1`，`BUILD_EXIT=0`；内核 `ArmDTPlatform` 虚表 300 号槽已指向新函数；启动参数 969 B，无 `data-reset`；`gpuaddon`、`trustcache`、数据种子与上一包相同。
 - **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbpm1-daptune1-12g-20261222/`（32 个文件，`scripts/stage-12g-package.py` 生成）。sealed `kernel.macho` `2e968692…`，`boot-12gb.img` `c3ea9b52…`。
+- **实机结果（`On hardware`，2026-12-22，插着绿联坞冷启动）**：`tree=1`；下游全部一次识别并有驱动：二级 Hub `USB2.0 Hub`、`USB 10/100/1G/2.5G LAN`、`PSSD T7 Touch`（UAS，三个分区可见）；开机 38 s 内无 `cc=4`、无超时、无失败快照。`ioreg -p IOPower` 已是控制器 → 根口 → Hub → Hub 端口 → 设备的层级。同一个坞在上一镜像里全部失败。
+- **还没测**：坞上键鼠、热插拔、正反插、直插 T7、带设备睡眠唤醒、接 Mac 的 Device 模式。
 - **硬件排除**：用户 2026-12-22 反馈，同一个拓展坞在 Windows 下可用，插上的磁盘能识别，所以坞、磁盘和供电不是原因。
 - **待办**：上机验证坞、直插、热插拔、带设备睡眠唤醒；通过后更新 `QcomDwc3#5`（现在还是强制供电的做法）并给 `ArmDTPlatform` 单独提 PR。
 
