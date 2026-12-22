@@ -15,6 +15,10 @@
 - **拓展坞实机结果**：清掉测试参数后 `quirks=40e`、`smmu_m0=0`，下游仍是同样的 `cc=4`（1 分多钟内 36 次），所以不是测试参数造成的。
 - **注意**：`14-Restore-USB-Test-Args.bat` 会用 `unixnu.toml.bak-pre-usbtest` 覆盖整个配置，这次把 `dp=3` 变回了 `dp=2`（外接屏只出测试图案）；其余参数对比过，没有变化。用 `4-Set-DP-Mode-3-ExtDisplay.bat` 改回。
 - **音频诊断**（`UniXNU-sheng @ f609de9`）：`kern.unixnu_audio_diag`（只读）、`kern.unixnu_amp_solo`（root，重启失效；10 = 只放两个高音单元，63 = 全部）。没有改任何音色参数。
+- **音频实机结果（`On hardware`，2026-12-22）**：
+  - 只开两个高音单元（`amp_solo=10`，音量 75%，记录中 `mask=a`、`phase=2/3/2/3/2/2`），用户听到"人声很小，有一点丝丝声"，说明 TLH、BLH 有高频输出，排除"高音单元没声音"。这是听感，没有测频响，不能说明高频电平是否足够。
+  - 连续播放约 204 s（18%→75%）：`resync=0 late=0 late_drops=0 dsp=0`，`holes=1` 只在起播时出现，`drift=-31..1`，写入间隔几乎全部在 15 ms 内。本轮排除播放时序和丢帧。
+  - 开始变闷的音量用户还没给出。剩下的方向：Dolby 压缩门限与调音、`7ed4a70` 功放位、Music 解码。
 - **音频线索**：用户反馈低音量（当时 25%，即 −26.5 dB）听感不错。按原厂 `regulator-tuning` 推算，中频门限最低，40%–50% 起开始压缩并连带压低高频（推算，未实测）。旧音量曲线只改刻度，同样响度下仍会闷；待试的组合是 `speaker_landscape` 加降低输入电平。
 - **构建**：`scripts/build-12g-release.sh touchfix1-audiodiag1`，`BUILD_EXIT=0`。清单核对：`QcomDwc3 61bc36d`、`GopFramebuffer 3c25590`、`package:device f609de9`、`Ath12kWifi 3c88f01`、`QcomIris 3a17f47`、`Sm8550Platform 7496bd5`；启动参数 969 B，无 `data-reset`；`gpuaddon`、`trustcache`、数据种子与 fix10 逐字节相同；原厂音频 `21bd3e10…` 已启用。
 - **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbhostfix10-touchfix1-audiodiag1-12g-20261222/`（32 个文件校验通过，fix10 目录未改）。`boot-12gb.img` `8c34c431…`，`payload.img` `206cfa6c…`，sealed `kernel.macho` `3d085121…`。
