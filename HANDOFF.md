@@ -16,6 +16,7 @@
 - **调音切换**（`UniXNU-sheng @ 9eb9c89`）：清单新增 `dax_alternates`；`kern.unixnu_dap_tuning`（root，重启失效）0 = 现状，1 = `speaker_landscape`，2 = 横屏中高频 + 现有低音。真实 ACDB 生成比对：图、校准、使能数据与上一镜像逐字节相同；三组参数项一致。清单 `/Volumes/UniXNUBuild/stock-audio-sheng/manifest-switch.json`（`262526ba…`）。
 - **构建**：`scripts/build-12g-release.sh usbpm1-daptune1`，`BUILD_EXIT=0`；内核 `ArmDTPlatform` 虚表 300 号槽已指向新函数；启动参数 969 B，无 `data-reset`；`gpuaddon`、`trustcache`、数据种子与上一包相同。
 - **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbpm1-daptune1-12g-20261222/`（32 个文件，`scripts/stage-12g-package.py` 生成）。sealed `kernel.macho` `2e968692…`，`boot-12gb.img` `c3ea9b52…`。
+- **硬件排除**：用户 2026-12-22 反馈，同一个拓展坞在 Windows 下可用，插上的磁盘能识别，所以坞、磁盘和供电不是原因。
 - **待办**：上机验证坞、直插、热插拔、带设备睡眠唤醒；通过后更新 `QcomDwc3#5`（现在还是强制供电的做法）并给 `ArmDTPlatform` 单独提 PR。
 
 ### 0-touchfix1-audiodiag1-and-usb-host-pr-20261222. 触摸唤醒修复 + 音频诊断的 12G 镜像（触摸 `On hardware` 通过）；USB Host 已验证部分开出两个 Draft PR
@@ -350,6 +351,8 @@
   - `EFI/UniXNU/Payloads/kernel.macho.trustcache`（`451,772 B`）：`4f20cbb0ac88a086ad062e3081519277a41d1adf46c2869bb52a2a8ecfbde5c3`
 
 ### 0-todo-windows-ugreen-dock-20261221. 待办 TODO（Windows 侧）：不识别绿联 USB-C 拓展坞及所接固态硬盘
+
+> 2026-12-22 更新：用户反馈同一个拓展坞在 Windows 下已可用，磁盘能识别。下面的现象不再复现，原因未查。
 
 - [ ] **现象**：平板在 Windows 11 下**固态硬盘直插 C 口正常认盘**；但插入绿联（UGREEN）USB-C 拓展坞并将固态硬盘插在拓展坞上时，**既不识别拓展坞，也不识别磁盘**。
 - [ ] **后续排查要点**（记录待优化，暂未动手）：
