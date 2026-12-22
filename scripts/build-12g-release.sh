@@ -14,13 +14,13 @@ BUILD=/Volumes/UniXNUBuild
 OUT=${OUT:-$BUILD/sheng-macos27-usbhostfix-12g-20261221}
 DEPS=${DEPS:-$BUILD/fulltest-deps-20261221}
 DATA_SEED=${DATA_SEED:-$BUILD/unixnu-out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.daily-39f9ad3f.dbr}
-STOCK_AUDIO=${STOCK_AUDIO:-$BUILD/stock-audio-sheng/manifest.json}
+STOCK_AUDIO=${STOCK_AUDIO:-$BUILD/stock-audio-sheng/manifest-switch.json}
 COREFP=$ROOT/UniXNU/.cache/corefp
 KERNEL_ARGS=${KERNEL_ARGS:-dp=3 gpu-acd=1 gpu-ifpc=1}
 
 # A missing input would build an image without that feature, so stop instead.
 mount | grep -q " on $BUILD " || { print -u2 "not mounted: $BUILD (hdiutil attach /Volumes/12873/UniXNU-build.sparsebundle)"; exit 1; }
-for path_ in $OUT $DATA_SEED $STOCK_AUDIO $COREFP/libCoreFP.so $DEPS/{QcomDwc3,GopFramebuffer,Ath12kWifi,QcomIris} $ROOT/UniXNU-sm8550-common/kits/Sm8550Platform; do
+for path_ in $OUT $DATA_SEED $STOCK_AUDIO $COREFP/libCoreFP.so $DEPS/{ArmDTPlatform,QcomDwc3,GopFramebuffer,Ath12kWifi,QcomIris} $ROOT/UniXNU-sm8550-common/kits/Sm8550Platform; do
     [[ -e $path_ ]] || { print -u2 "missing input: $path_"; exit 1; }
 done
 
@@ -32,6 +32,7 @@ export UNIXNU_FIRMWARE_DEFINES=SHENG_RAM_GB=12
 export UNIXNU_BOOT_MENU_THEME=oc-like
 
 args=(release --os macos-27 --out $OUT --no-deps --target RELEASE --data-ramdisk $DATA_SEED
+      --local-module ArmDTPlatform=$DEPS/ArmDTPlatform
       --local-module QcomDwc3=$DEPS/QcomDwc3
       --local-module GopFramebuffer=$DEPS/GopFramebuffer
       --local-module Ath12kWifi=$DEPS/Ath12kWifi
