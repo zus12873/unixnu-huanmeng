@@ -2,6 +2,22 @@
 
 更新于：2026-12-22
 
+### 0-usbpm1-daptune1-20261222. 拓展坞下游失败的根因与修复（USB 电源层级），加 Dolby 调音运行时切换（`Not run on hardware`）
+
+- **拓展坞根因**：XNU 默认的 `IOPlatformExpert::PMRegisterDevice()` 把所有设备都挂在根电源域下，按层级挂接是平台驱动的职责，`ArmDTPlatform` 一直没有覆盖它。
+  - `AppleUSBHostPort` 空着时自己请求供电，有设备后放掉请求，改由设备（它的电源子节点）请求。平铺时这个请求到不了端口，端口随即睡眠。
+  - 证据：实机 `ioreg -p IOPower` 中控制器、Hub、端口、设备全是同级；插了设备的端口 `DriverPowerState=0` 且没有 `ChildrenPowerState`，空端口是 3；失败时 Hub 端口报告 `wPortStatus=0x0101`（有连接、有供电、未启用），变化位含挂起；每次枚举后约 0.2 s，250 ms 巡检才把端口重新拉起。
+  - 旧结论"`IOPMrootDomain ChildrenPowerState=0` 是根因"不对，它只是平铺的结果。前 10 轮的强制供电对直插有效，对隔着 Hub 的设备太晚。
+  - 查过：`UniXNU/*` 没有 `PMRegisterDevice` 的现成修复；`breezeczz/UniXNU-caihong` 用的也是强制供电。
+- **修复（本地提交，未推送）**：
+  - `ArmDTPlatform` `local/usb-power-tree-20261222 @ 0ad6457`（工作树 `/Volumes/UniXNUBuild/fulltest-deps-20261221/ArmDTPlatform`）：`AppleUSBXHCI` 以下的设备挂到最近的、参与电源管理的上级，其余设备不变。启动参数 `platform-pm-tree=0` 退回。`Test/power-tree-host.cpp` 先复现端口睡眠，改后 16 项通过。
+  - `QcomDwc3 @ 6555849`：检测到 `armdt_platform_pm_tree=1` 时不再强制供电，也不再拦截 U3；否则保持旧行为。`usb_diag` 的 `role:` 行新增 `tree=`。
+  - **风险**：USB 的挂起、睡眠和唤醒从此走苹果的正常流程，这条路以前没有跑过。
+- **调音切换**（`UniXNU-sheng @ 9eb9c89`）：清单新增 `dax_alternates`；`kern.unixnu_dap_tuning`（root，重启失效）0 = 现状，1 = `speaker_landscape`，2 = 横屏中高频 + 现有低音。真实 ACDB 生成比对：图、校准、使能数据与上一镜像逐字节相同；三组参数项一致。清单 `/Volumes/UniXNUBuild/stock-audio-sheng/manifest-switch.json`（`262526ba…`）。
+- **构建**：`scripts/build-12g-release.sh usbpm1-daptune1`，`BUILD_EXIT=0`；内核 `ArmDTPlatform` 虚表 300 号槽已指向新函数；启动参数 969 B，无 `data-reset`；`gpuaddon`、`trustcache`、数据种子与上一包相同。
+- **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-usbpm1-daptune1-12g-20261222/`（32 个文件，`scripts/stage-12g-package.py` 生成）。sealed `kernel.macho` `2e968692…`，`boot-12gb.img` `c3ea9b52…`。
+- **待办**：上机验证坞、直插、热插拔、带设备睡眠唤醒；通过后更新 `QcomDwc3#5`（现在还是强制供电的做法）并给 `ArmDTPlatform` 单独提 PR。
+
 ### 0-touchfix1-audiodiag1-and-usb-host-pr-20261222. 触摸唤醒修复 + 音频诊断的 12G 镜像（触摸 `On hardware` 通过）；USB Host 已验证部分开出两个 Draft PR
 
 - **PR（均为 Draft，门禁 `pr-ci-gate.sh` 退出码 0）**：[`QcomDwc3#5`](https://github.com/UniXNU/QcomDwc3/pull/5)、[`UniXNU-sheng#283`](https://github.com/UniXNU/UniXNU-sheng/pull/283)，可按任意顺序合并。
