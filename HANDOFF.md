@@ -4752,6 +4752,17 @@
    - **终端安装 Command Line Tools**：`/Library/Apple` 只读链接问题，平板修复脚本 [`scripts/tablet-fix-library-apple.sh`](scripts/tablet-fix-library-apple.sh) 与计划 [`docs/superpowers/plans/2026-11-26-command-line-tools-install.md`](docs/superpowers/plans/2026-11-26-command-line-tools-install.md)（待实机在放开 SIP 维护镜像下执行）。
    - **iCloud 钥匙串 & 原生 FairPlay**：用户已验证主账户 iCloud 钥匙串密码本可正常同步（`imagent` `IMCloudKitAccountStatusKey=4`、`CloudKitEligibleToToggleMiCSwitch=1`）；原生 FairPlay Streaming 暂由 `Music.app` 进程内 Widevine EME+MSE 桥接（`UniXNU#334`）覆盖，后续由 Phase B `libCoreFP.so` 方案演进替换。
    - 其余早期问题与实测记录见 [`docs/issues/2026-11-27-issue-tracker.md`](docs/issues/2026-11-27-issue-tracker.md) 与历史归档。
+8. **TODO（用户 2026-12-23 提出，未开始）：系统识别不出硬件芯片，"系统设置"里也不能正常显示**：
+   - **现状（`flickdiag1` 实机只读读取）**：`system_profiler SPHardwareDataType` 为 `Chip: Unknown`、`Model Name: MacBook Pro`、`Model Identifier: Mac17,11`、`Memory: 11.37 GB`；`SPDisplaysDataType` 没有读到显卡信息（`Chipset`、`Cores`、`Metal` 都为空）。
+     - `machdep.cpu.brand_string = ARM processor`，`hw.cpufamily = 0`，`hw.cpusubfamily = 0`；`hw.ncpu = 8`（性能 5 + 能效 3）。
+     - 设备树：`compatible = K114cAP, xiaomi,sheng, qcom,sm8550`，`product-name = MacBook Pro (14-inch PROLED XDR Display)`。
+   - **目标**：系统设置"关于本机"和系统信息里正常显示芯片（SM8550 / Snapdragon 8 Gen 2）、显卡（Adreno 740）和内存。
+   - **先查清**：
+     - 芯片名读的是哪个来源（`brand_string`、设备树还是 `MobileGestalt`），再决定改内核还是设备树。
+     - 显卡一栏为什么是空的：显卡服务缺了哪些属性。
+     - 机型是否保留 `Mac17,11`：系统更新、iCloud 和应用兼容可能依赖它，默认不改。
+   - **注意**：不要为了显示就把 `hw.cpufamily` 伪装成苹果芯片。系统库和应用可能据此选用本机没有的指令（未验证，动手前先评估）。
+   - **查过上游（2026-12-23）**：按 `brand_string`、`cpufamily`、`About This Mac`、`chip name`、`system_profiler` 搜 `UniXNU/*` 的 PR 和 issue，没有相关修复；`UniXNU`、`UniXNU-sheng`、`UniXNU-sm8550-common` 源码里也没有设置芯片名的代码。
 
 ---
 
