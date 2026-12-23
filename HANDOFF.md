@@ -2,6 +2,20 @@
 
 更新于：2026-12-23
 
+### 0-flickdiag1-20261223. 内屏黑闪诊断镜像，已打包（`Not run on hardware`）
+
+- **现象**：动触控板或拖窗口时平板内屏反复黑闪，过一阵稳定；用户说以前也有过。录像结论见下一条：不是背光，是屏幕收到黑画面。
+- **已做的对照（用户在 `upsync1` 上试，坞接着 1080p 显示器）**：`kern.unixnu_power_mode=2` 无效，之后还黑屏；`hw.unixnu_dpu_ubwc_scanout=0` 后先说恢复，随后又说仍有问题：只动鼠标不闪，拖窗口还闪。当时没有睡眠或重插，内屏缓冲没有重建（`mapped=9` 不变），所以压缩扫描**既没证实也没排除**。
+- **查过上游（含 `NativeMetal`、`UniXNU-sheng`、`GopFramebuffer`、`UniXNU`、caihong，2026-12-23）**：没有对应修复。相关的只有未解决的 `UniXNU-sheng#256`：`dpu-ubwc=2` 时 `fence_waits` 从 0.1% 升到 88%，描述为卡顿；本机约 72%。
+- **新增（`UniXNU-sheng @ fbc7532`，在 `upsync1` 上只改内核）**：
+  - `kern.unixnu_disp_diag` 的 `[disp underrun] i1 i2 mdp_khz cfg l a`：INTF_1/INTF_2 断供的帧数（在内屏 VBlank 中断里读锁存位 26/28，每帧最多记 1 次）和显示核心时钟。
+  - `[dpu9 ubwc] flips uerr last`：内屏压缩帧数和解码错误。
+  - `kern.unixnu_mem_floor=0|1|2`：亮屏时内存带宽最低档，默认 0 不改变行为。`mem_bcm` 的 0 档投票是 0，没有给内屏留底。
+- **判读**：闪时 `i1/i2` 涨 → 断供，看 `mdp_khz` 是否低于约 415 MHz（每个 LM 约 396 MHz 像素率加 5%），并试 `mem_floor=2`；`uerr` 涨 → 压缩解码；都不涨 → 送来的画面本身就是黑的，查 GPU 合成。
+- **检查**：`check-display-standby-host.py` 225 项、`check-cpufreq-snapshot-host.py`、日志格式、触摸诊断通过；`BUILD_EXIT=0`，内核里已确认有新字段。
+- **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-flickdiag1-12g-20261223/`，校验通过；`boot-12gb.img` `50b7eeb686c193ca…`。退回用 `upsync1` 包。
+- **T7**：`TM-Backup`、`WININSTALL` 只读检查通过，上次直接拔盘没有造成损坏。
+
 ### 0-upsync1-20261223. 同步上游（2026-12-23）并出新镜像，已装机、基本功能正常，外接项待测；PR 收尾
 
 - **PR（用户 2026-12-23 同意）**：
