@@ -2,12 +2,27 @@
 
 更新于：2026-12-23
 
+### 0-upstream-extdisp-20261223. 上游外接屏改动盘点；`2279W` 闪烁确认为显示器自身
+
+- **`2279W` 闪烁关闭**：用户把它接到 Mac 对照，同样闪，是显示器自身问题。驱动不改。
+- **查过的范围**：`UniXNU/*` 的 `main`、功能分支、PR/issue（external display、DisplayPort、HDMI、EDID、hotplug、DPU），`UniXNU-sheng` 到 `57c1065`，`QcomDwc3` 到 `61dec8a`。
+- **上游新增（只读过代码和上游证据，`Not run on hardware` 于本机）**：
+  - `b80f7aa`：外接屏直接扫描 UBWC 4.0 压缩画面，macOS 27.3 默认 `dp=3`。上游在 8 GiB 机器上测过 4K60：1028 帧欠载 1 次、解压错误 0。
+  - `df669d5`：双 LM 切单 LM 时刷新 `MERGE_3D_2`，与我们的 `aeaaed7` 等价（上游记录切换前 `2560x1440@60 ur=2480/2481`）。**`aeaaed7` 不再提 PR。**
+  - `7d22197`/`5682b96`/`25a14ad`：UCSI 忙恢复、PS5169 拔出进 SAFE、热插拔时序。
+  - `69cbd21`（sm8550-common）：DP/DPU 头文件移成 SoC 共享组件。
+- **上游仍缺**：
+  - `7db5f06`（4 通道 DP 之后重启 USB3 PHY）：`qcom_qmp_set_dp_mode()` 仍只写模式位，`superSpeedInit()` 只在启动、换插头方向和非默认的 quirk 14 时调用。本机实机通过。移植到 `61dec8a` 有冲突（仅 `QcomDwc3.cpp`）。
+  - `039f293`（睡眠保持坞的 USB3）：`ShengDp.cpp` 睡眠时仍切 SAFE。只验证过一次，暂不提。
+- **PR 现状**：`ArmDTPlatform#4`、`UniXNU-sheng#283` 已合并。`QcomDwc3#5` 的内容已进上游 `main`（`f8bbc01`、`6e01157` 原样，`f6b186d` 对应 `61dec8a`），PR 仍开着且显示冲突，可以关闭。`UniXNU-sheng#285` 只有 `porting.toml` 冲突。`UniXNU-sheng#247`（`dpWorker` 唤醒重试）也有冲突。
+- **本地同步**：`UniXNU-sheng` 本地 `main` 领先 30、落后 41，直接合并有 6 个文件冲突：`AdspProbe.cpp`、`AudioProbe.cpp`、`BootDiagExport.c`、`ShengBattery.cpp`、`ShengDp.cpp`、`build-gop-legacy-display-27.py`。未动手。
+
 ### 0-hdmi-swap-20261223. 一线通 → 坞 HDMI 实机通过；`2279W` 画面闪烁待定位；接 Mac 未出现设备
 
 - **HDMI 换回（`On hardware`，`kbfix1`，2026-12-22 17:14–17:22，用户确认画面和键盘都正常）**：一线通 `V24` 走 4 通道、1080p144 双 LM；换到坞 HDMI `2279W` 走 2 通道、1080p60 单 LM。
   - `aeaaed7`（HDMI 黑屏）：双 LM 切到单 LM 后，本次接入期间欠载 `ur=0`。
   - `7db5f06`（USB3 重启）：4 通道 DP 之后再插坞，`dwc3: role 2 … cnr=1/0ms`，没有再出现 `cnr=801/1000ms`。
-- **`2279W` 轻微闪烁（未定位，平板侧没有查到异常）**：用户描述为"不仔细看看不出来，画面没问题，像低频刷新"，不是花点、横线或黑屏。
+- **`2279W` 轻微闪烁（已关闭：显示器自身，见上一条；平板侧没有查到异常）**：用户描述为"不仔细看看不出来，画面没问题，像低频刷新"，不是花点、横线或黑屏。
   - 静止画面实测 40 s（`On hardware`，17:3x）：刷新率 59.999 Hz，每 5 s 窗口 59.91–60.08 Hz（测量抖动内）；`ur=0`、AUX 错误 0、链路训练 `cr=1 eq=1`，没有重训或插拔。40 s 内系统只提交 1 帧新画面，扫描的是同一张图，所以不是内容更新造成的。
   - 时序是标准 1080p60（148.5 MHz，2200×1125），8 bit RGB，PP_4 抖动关闭。HBR 的 QMP 表和摆幅表与主线 Linux 的 `sm8550_usb3dpphy_cfg` 用的是同一组。
   - 与主线 Linux msm 的两处差别，都没有证据说明与闪烁有关：① 我们选够用的最低速率（`270000/2ln`），msm 用双方支持的最高速率；② msm 在接收端支持时把 DPCD `0x107` 写成 `0x10`，我们固定写 `0x00`。
