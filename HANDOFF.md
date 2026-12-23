@@ -2,6 +2,32 @@
 
 更新于：2026-12-23
 
+### 0-upsync1-20261223. 同步上游（2026-12-23）并出新镜像，已打包（`Not run on hardware`）；PR 收尾
+
+- **PR（用户 2026-12-23 同意）**：
+  - 新开 `UniXNU/QcomDwc3#6`（`ab4761c`，4 通道 DP 之后重启 USB3 PHY）。`tests/check_phy_mode.py` 167 项通过，换成上游 `61dec8a` 则在"4 通道 → USB3"处失败；内核参数加 `-Werror` 编译通过；门禁 0。实机结果来自旧基线上的同一修复，移植后的分支没有上过机（PR 里已写明）。
+  - `UniXNU/UniXNU-sheng#285`：合并上游 `main`（`223070c`，只有 `porting.toml` 冲突），门禁 0，远端 porting-record 通过。
+  - `UniXNU/QcomDwc3#5` 已关闭（内容已在上游）。
+- **同步结果**（本地 `main` 重放到 `upstream/main`；旧位置在各仓 `backup/pre-sync-20261223`）：
+
+  | 仓库 | 新位置 | 说明 |
+  |---|---|---|
+  | `UniXNU` | `cc2d2cff` | 14 个本地提交 |
+  | `UniXNU-sheng` | `69668de` | 29 个本地提交；`#283` 对应的提交丢掉，`aeaaed7` 只留模型测试 |
+  | `UniXNU-sm8550-common` | `1c97c28` | 1 个本地提交 |
+  | `NativeMetal` | `local/upstream-20261223` @ `40ca63f` | 上游 `7b8620c` + 13 个本地修复 |
+  | 构建盘 `QcomDwc3` | `local/sync-20261223` @ `cea6ab3` | 上游 `61dec8a` + `#6` + 插拔日志 |
+
+  - 手工合并：充电温控用上游 `_v2` 函数，保留息屏和睡眠时跳过；音频默认周期保留杜比 10 ms，非杜比麦克风用上游的 2 ms。
+  - 我们的 `check-sheng-dp-pipe-host.py` 独立验证了上游的黑屏修复：`df669d5` 之前失败，之后通过。
+- **没有采用的两个上游默认值**：
+  - `aks-keybag=1`：钥匙串新条目会换包装格式，旧镜像读不了，没法退回。`scripts/build-12g-release.sh` 固定 `aks-keybag=0`；平板的 `unixnu.toml` 里也没有这一项。
+  - 关闭 Spotlight 的开机任务：对所有卷执行 `mdutil -a -i off`，包括外置盘。`board.toml` 设 `spotlight_off = false`。
+- **检查**：WSL 全套通过（hygiene、porting-record、core、GopFramebuffer、uefi、UniXNU-sheng、NativeMetal Rust、工具链）；本机音频生命周期 26635、电池 16762、DPU9、触摸、DP 管线 93、日志格式 164 均通过。
+- **构建**：`build-12g-release.sh upsync1`，`BUILD_EXIT=0`，启动参数 995 B（上限 1000，已经很紧）。
+- **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-upsync1-12g-20261223/`，32 个文件校验通过；sealed `kernel.macho` `4ad25da34f159338…`，`boot-12gb.img` `2942f3bf80b931f9…`。退回用 `kbfix1` 包。
+- **待测**：开机、触摸、声音、图形是否正常；坞上键盘；坞 HDMI → 一线通 → 坞 HDMI；4K 外接屏（`dp_status` 看 `ubwc=1`、`uerr=0`、`ur`）；连续快速插拔 5 次；接着坞和显示器睡眠再唤醒；充电。压缩扫描可用 `sudo sysctl hw.unixnu_dpu_ubwc_scanout=0/2` 对比，平板当前值为 2。
+
 ### 0-upstream-extdisp-20261223. 上游外接屏改动盘点；`2279W` 闪烁确认为显示器自身
 
 - **`2279W` 闪烁关闭**：用户把它接到 Mac 对照，同样闪，是显示器自身问题。驱动不改。
