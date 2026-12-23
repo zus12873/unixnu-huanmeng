@@ -2,7 +2,7 @@
 
 更新于：2026-12-23
 
-### 0-chipname-20261223. 显示芯片和显卡名；切分辨率改为重新训练链路（代码已提交，等 T7 构建，`Not run on hardware`）
+### 0-chipname-20261223. 显示芯片和显卡名；切分辨率改为重新训练链路，镜像 `chipname1` 已打包（`Not run on hardware`）
 
 - **`dockmode1` 上机结果（平板时间 22:19–22:25，坞 + `2279W`）**：
   - 960×540 成功：系统模式 0，22:24:34 和 22:24:54 两次切入，各保持约 8 s 直到用户切走，没有断链（与 1080p 是同一输出时序，HiDPI 缩放）。
@@ -21,7 +21,10 @@
   - 用 Mac 自带的 `SPDisplaysReporter` 喂同样的属性验证：没有 `sgx` 时没有显卡项（与平板现状一致）；加上后为 `Adreno 740`、6 核、支持 Metal。
 - **内存仍显示 11.37 GB**：`hw.memsize` 来自引导程序传的可用内存，改它会影响内核内存规划，这次不动。
 - **查过上游（2026-12-23）**：没有相关修复。
-- **检查**：DP 流程模型 765 项、DP 核心 302 项、GPU 电源、GPU 调频、日志格式通过。内核参数编译和镜像构建要等 T7。
+- **检查**：DP 流程模型 765 项、DP 核心 302 项、GPU 电源、GPU 调频、日志格式通过；`BUILD_EXIT=0`。更新包里的设备树 `/product` 已有 `product-soc-name = Snapdragon 8 Gen 2`，内核里有 `Adreno 740` 和 `gpu-core-count`。
+- **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-chipname1-12g-20261223/`，32 个文件校验通过；内核 `eff30a7d85157c42…`，`boot-12gb.img` `51d255b3aaaa9d12…`。退回用 `dockmode1` 包。
+- **推送**：用户 2026-12-23 定，等 `chipname1` 上机验证通过后，和本条的提交一起推到个人仓库和 fork。
+- **fork 上的 CI**：`zus12873/UniXNU-sheng` 的 `Device documentation` 在 `huanmeng/20261223` 上失败，是 `porting.toml` 缺登记，不是代码错误。本地最新代码有 3 个文件没有归属（`BluetoothSleepPolicy.h`、`ShengSleepSystem.{cpp,h}`），14 个区域没补说明。集成分支平时不补，提 PR 时逐项补；是否在 fork 上停用这个检查，等用户决定。
 - **上机要测**：720p、1080p 互切是否只黑一下、窗口不乱跑、坞上 USB 不掉；"关于本机"的芯片；系统信息的显卡；Metal 应用和桌面正常（加速器的父节点变了）。
 
 ### 0-dockmode1-20261223. 修复坞上切分辨率跳回 1080p，已装机，能保持但每次黑约 1.7 s（见上一条）；代码已同步到个人 fork
