@@ -2,7 +2,29 @@
 
 更新于：2026-12-23
 
-### 0-dockmode1-20261223. 修复坞上切分辨率跳回 1080p，已出新镜像（`Not run on hardware`）；代码已同步到个人 fork
+### 0-chipname-20261223. 显示芯片和显卡名；切分辨率改为重新训练链路（代码已提交，等 T7 构建，`Not run on hardware`）
+
+- **`dockmode1` 上机结果（平板时间 22:19–22:25，坞 + `2279W`）**：
+  - 960×540 成功：系统模式 0，22:24:34 和 22:24:54 两次切入，各保持约 8 s 直到用户切走，没有断链（与 1080p 是同一输出时序，HiDPI 缩放）。
+  - 720p、1080p 互切都成功，但每次黑约 1.7 s，且系统看到一次拔插。日志：`hpd pulse … sink=1 irq=4 lanes=0/0 align=80 after 0 ms: wait`，1500 ms 后仍 `lanes=0/0`，判 `lost`，再靠"恢复原分辨率"接回。5 次都一样。
+  - `mdp_khz=514000`，读数已正确。
+- **真正根因（更正 `0-dockmode1` 的说法）**：不是坞短暂报错，而是切换时先停了正在输出的画面，接收端丢失链路，不重新训练就不会恢复。`V24` 切 144 Hz 没事，是因为要提高链路速率，顺带训练了一次。
+- **修复（`UniXNU-sheng`，`fix(dp): train the link again when the mode changes`）**：每次切换都按原速率重新训练（日志里一次训练约 20 ms）；训练失败就让工作线程重新发现显示器；有显示器但链路没锁好时只等 200 ms。
+  - 坞的 USB3 与 DP 共用 PHY：`dockmode1` 上 5 次同样的训练期间，Hub、读卡器、键盘没有掉线。
+- **芯片名（`feat(macos): name the chip and the GPU`）**：
+  - 来源：设备树 `/product` 的 `product-soc-name`。XNU `bsd/dev/arm64/sysctl.c` 用它做 `machdep.cpu.brand_string`；系统信息经 `ASI_CopyCPUKind` 读同一项，读不到就显示 `Unknown`。在 Mac（27.2.1）上拦截这个读取，换值即改变显示，去掉即为空。
+  - 改动：`board.toml` 加 `"product-soc-name" = "Snapdragon 8 Gen 2"`。`hw.cpufamily`、机型 `Mac17,11` 不改。
+- **显卡**：
+  - 系统信息按名字找 `sgx` 服务，读它第一个子节点的属性；本机没有这个节点，所以整栏为空。
+  - 改动（仅 macOS）：加 `sgx` 节点，把 `AGXAccelerator` 挂在下面，设 `model = Adreno 740`、`gpu-core-count = 6`。
+  - 不标 `device_type = sgx`：标了会把厂商写死成 Apple、显卡名变成芯片名。代价是系统信息的显卡页不列出显示器，"系统设置 → 显示器"不受影响。
+  - 用 Mac 自带的 `SPDisplaysReporter` 喂同样的属性验证：没有 `sgx` 时没有显卡项（与平板现状一致）；加上后为 `Adreno 740`、6 核、支持 Metal。
+- **内存仍显示 11.37 GB**：`hw.memsize` 来自引导程序传的可用内存，改它会影响内核内存规划，这次不动。
+- **查过上游（2026-12-23）**：没有相关修复。
+- **检查**：DP 流程模型 765 项、DP 核心 302 项、GPU 电源、GPU 调频、日志格式通过。内核参数编译和镜像构建要等 T7。
+- **上机要测**：720p、1080p 互切是否只黑一下、窗口不乱跑、坞上 USB 不掉；"关于本机"的芯片；系统信息的显卡；Metal 应用和桌面正常（加速器的父节点变了）。
+
+### 0-dockmode1-20261223. 修复坞上切分辨率跳回 1080p，已装机，能保持但每次黑约 1.7 s（见上一条）；代码已同步到个人 fork
 
 - **根因**：坞的 HDMI 输出跟随新分辨率重新同步时，会发 HPD 短脉冲，并短暂报告"没有显示器"或"链路没锁好"。`dpWorker` 只读一次 DPCD 0x200，不对就当成拔出；重新插入时固定选首选分辨率。四次 720p 都是"拔出 → 重新发现"相隔 96 ms，符合同一条路径。坞当时具体报了哪一种状态，旧镜像没有记录；新镜像会打印 `sheng dp: hpd pulse …`。
 - **修复（`UniXNU-sheng @ fe8508a`）**：
@@ -4752,7 +4774,7 @@
    - **终端安装 Command Line Tools**：`/Library/Apple` 只读链接问题，平板修复脚本 [`scripts/tablet-fix-library-apple.sh`](scripts/tablet-fix-library-apple.sh) 与计划 [`docs/superpowers/plans/2026-11-26-command-line-tools-install.md`](docs/superpowers/plans/2026-11-26-command-line-tools-install.md)（待实机在放开 SIP 维护镜像下执行）。
    - **iCloud 钥匙串 & 原生 FairPlay**：用户已验证主账户 iCloud 钥匙串密码本可正常同步（`imagent` `IMCloudKitAccountStatusKey=4`、`CloudKitEligibleToToggleMiCSwitch=1`）；原生 FairPlay Streaming 暂由 `Music.app` 进程内 Widevine EME+MSE 桥接（`UniXNU#334`）覆盖，后续由 Phase B `libCoreFP.so` 方案演进替换。
    - 其余早期问题与实测记录见 [`docs/issues/2026-11-27-issue-tracker.md`](docs/issues/2026-11-27-issue-tracker.md) 与历史归档。
-8. **TODO（用户 2026-12-23 提出，未开始）：系统识别不出硬件芯片，"系统设置"里也不能正常显示**：
+8. **TODO（用户 2026-12-23 提出；代码已写，未上机，见 `0-chipname-20261223`）：系统识别不出硬件芯片，"系统设置"里也不能正常显示**：
    - **现状（`flickdiag1` 实机只读读取）**：`system_profiler SPHardwareDataType` 为 `Chip: Unknown`、`Model Name: MacBook Pro`、`Model Identifier: Mac17,11`、`Memory: 11.37 GB`；`SPDisplaysDataType` 没有读到显卡信息（`Chipset`、`Cores`、`Metal` 都为空）。
      - `machdep.cpu.brand_string = ARM processor`，`hw.cpufamily = 0`，`hw.cpusubfamily = 0`；`hw.ncpu = 8`（性能 5 + 能效 3）。
      - 设备树：`compatible = K114cAP, xiaomi,sheng, qcom,sm8550`，`product-name = MacBook Pro (14-inch PROLED XDR Display)`。
