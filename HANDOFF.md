@@ -31,6 +31,10 @@
   - 与旧镜像相同，不算新问题：CPU 90–97 °C（`mds` 建索引，旧镜像峰值 96.7 °C）；`CacheDeleteExtension`、`spotlightknowledged.updater` 开机崩溃报告；UFS `timeouts` 计数（旧镜像 36，这次 22）。
   - 索引结束后温度是否回落还没看到。坞、HDMI、4K 压缩扫描、快速插拔、睡眠、充电、声音都还没测，日志里没有这些事件。
   - 查内核日志时进程名是 `kernel.development`，过滤要写 `process BEGINSWITH "kernel"`，写 `== "kernel"` 会得到假的 0 条。
+- **外接项第一次读数（`On hardware`，同一次开机，18:29–18:32）**：日志里只有"拔 T7 → 插坞（接充电器）→ HDMI 1080p"一次。
+  - 通过：坞翻面插入（`rev=0`）后 USB3 Hub、USB2 Hub、键盘、读卡器都枚举；角色 1 → 2 用 3 s，`cnr=11/0ms`；`2279W` 压缩扫描 `ubwc=1 uflips=96 uerr=0 ur=0`，6022 帧；33 W 充电，`usb=1`；CPU 回落到 67–70 °C。
+  - **没有记录，仍待测**：一线通（没有 `four=1`）、4K、快速插拔（角色变化共 4 次）、睡眠（`sleeps=0`）、播放音乐（`frames=0`）。所以 `QcomDwc3#6` 移植后的版本仍未在实机验证，不要在 PR 里写已验证。
+  - T7 没有先推出就拔（18:29:37.9），Spotlight 正在写：`TM-Backup` 12 个文件 `cluster_push` 失败，`WININSTALL` 2 次元数据写入失败；`12873` 分区没有报错。T7 插回 Mac 后要先只读检查这两个卷。
 - **合并与发布（2026-12-23 查）**：`zus12873` 对 `UniXNU/*` 只有读权限，不能合并 PR，也不能在上游发 release。`QcomDwc3#6`、`UniXNU-sheng#285` 均为 `MERGEABLE/CLEAN`，等维护者合并。
   - 上游的 release 是"源码 tag + 说明"，不附镜像；`v1.0.0` = `57c1065`，正是本次同步的基线，不含上面两个修复。
   - 本机镜像不能公开发布：含杜比等厂商文件、苹果系统文件和绑定本机的根卷策略。
