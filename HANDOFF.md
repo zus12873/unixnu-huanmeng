@@ -2,6 +2,14 @@
 
 更新于：2026-12-23
 
+### 0-branch-cleanup-20261223. 本地和 fork 分支清理完成
+
+- **删除**：本地 151 个分支和89 个工作树，fork 上 57 个分支。其中已合并的 71 个直接删；其余由用户 2026-12-23 确认后删，删前都已存档并校验。清单和恢复命令：[`docs/2026-12-23-branch-cleanup.md`](docs/2026-12-23-branch-cleanup.md)。
+- **保留**：各仓主线；7 个未合并 PR 的分支和工作树；`backup/pre-sync-20261223`；T7 上 5 个构建检出；fork 上的 `main`、`huanmeng/main`（`manifest/repos-sync.json` 定的实机稳定基线）、`huanmeng/20261223`；本仓库的 `docs/hyperos-win11-adaptive-dualboot`（有 1 篇没合进 `main` 的文档）。
+- **新建**：`DarwinBoot`、`ArmSmmu4K`、`NativeMetal` 子模块各有 `local/pin-20261223`，固定主线正在用的提交。
+- **注意**：`scripts/freeze-baseline-manifest.py` 写死了已删除的 `UniXNU-sheng-feat-usbc-dp`，是 12-19 那次基线用的，不能再直接运行。
+- **没动**：`SharkyWoA-*` 等旧仓库的 fork。`huanmeng/main` 停在 12-19 的 `cd88dp6-16k`，是否更新到新镜像，等 `chipname1` 上机验证后由用户决定。
+
 ### 0-chipname-20261223. 显示芯片和显卡名；切分辨率改为重新训练链路，镜像 `chipname1` 已打包（`Not run on hardware`）
 
 - **`dockmode1` 上机结果（平板时间 22:19–22:25，坞 + `2279W`）**：
