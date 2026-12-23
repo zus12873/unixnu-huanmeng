@@ -10,7 +10,7 @@
 - **注意**：`scripts/freeze-baseline-manifest.py` 写死了已删除的 `UniXNU-sheng-feat-usbc-dp`，是 12-19 那次基线用的，不能再直接运行。
 - **没动**：`SharkyWoA-*` 等旧仓库的 fork。`huanmeng/main` 停在 12-19 的 `cd88dp6-16k`，是否更新到新镜像，等 `chipname1` 上机验证后由用户决定。
 
-### 0-chipname-20261223. 显示芯片和显卡名；切分辨率改为重新训练链路，镜像 `chipname1` 已打包（`Not run on hardware`）
+### 0-chipname-20261223. 显示芯片和显卡名；切分辨率改为重新训练链路，镜像 `chipname1` 已装机：芯片、显卡通过，切分辨率待测
 
 - **`dockmode1` 上机结果（平板时间 22:19–22:25，坞 + `2279W`）**：
   - 960×540 成功：系统模式 0，22:24:34 和 22:24:54 两次切入，各保持约 8 s 直到用户切走，没有断链（与 1080p 是同一输出时序，HiDPI 缩放）。
@@ -31,6 +31,12 @@
 - **查过上游（2026-12-23）**：没有相关修复。
 - **检查**：DP 流程模型 765 项、DP 核心 302 项、GPU 电源、GPU 调频、日志格式通过；`BUILD_EXIT=0`。更新包里的设备树 `/product` 已有 `product-soc-name = Snapdragon 8 Gen 2`，内核里有 `Adreno 740` 和 `gpu-core-count`。
 - **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-chipname1-12g-20261223/`，32 个文件校验通过；内核 `eff30a7d85157c42…`，`boot-12gb.img` `51d255b3aaaa9d12…`。退回用 `dockmode1` 包。
+- **上机结果（`On hardware`，平板时间 22:55 开机，23:11 读取）**：
+  - `machdep.cpu.brand_string` 和系统信息的 `Chip` 都是 `Snapdragon 8 Gen 2`；`hw.cpufamily` 仍为 0，机型仍为 `Mac17,11`。
+  - 系统信息的显卡：`Adreno 740`、6 核、Metal 3，不列出显示器，与预期一致。`sgx` 下只有 `AGXAccelerator`。
+  - 桌面和 Metal 正常：内屏 23,799 帧，`uerr=0`、`i1=i2=0`；没有桌面或显卡相关的崩溃。`CacheDeleteExtension`、`spotlightknowledged.updater` 各崩一次，是老问题（累计 144 次、92 次）。
+  - 空闲睡眠 427 s 后按电源键唤醒正常，触摸恢复。
+  - **没测到**：这次开机没有接坞和显示器（`hp=0`），切分辨率的修复还没有上机数据。
 - **推送**：用户 2026-12-23 定，等 `chipname1` 上机验证通过后，和本条的提交一起推到个人仓库和 fork。
 - **fork 上的 CI**：`zus12873/UniXNU-sheng` 的 `Device documentation` 在 `huanmeng/20261223` 上失败，是 `porting.toml` 缺登记，不是代码错误。本地最新代码有 3 个文件没有归属（`BluetoothSleepPolicy.h`、`ShengSleepSystem.{cpp,h}`），14 个区域没补说明。集成分支平时不补，提 PR 时逐项补；是否在 fork 上停用这个检查，等用户决定。
 - **上机要测**：720p、1080p 互切是否只黑一下、窗口不乱跑、坞上 USB 不掉；"关于本机"的芯片；系统信息的显卡；Metal 应用和桌面正常（加速器的父节点变了）。
@@ -4785,7 +4791,7 @@
    - **终端安装 Command Line Tools**：`/Library/Apple` 只读链接问题，平板修复脚本 [`scripts/tablet-fix-library-apple.sh`](scripts/tablet-fix-library-apple.sh) 与计划 [`docs/superpowers/plans/2026-11-26-command-line-tools-install.md`](docs/superpowers/plans/2026-11-26-command-line-tools-install.md)（待实机在放开 SIP 维护镜像下执行）。
    - **iCloud 钥匙串 & 原生 FairPlay**：用户已验证主账户 iCloud 钥匙串密码本可正常同步（`imagent` `IMCloudKitAccountStatusKey=4`、`CloudKitEligibleToToggleMiCSwitch=1`）；原生 FairPlay Streaming 暂由 `Music.app` 进程内 Widevine EME+MSE 桥接（`UniXNU#334`）覆盖，后续由 Phase B `libCoreFP.so` 方案演进替换。
    - 其余早期问题与实测记录见 [`docs/issues/2026-11-27-issue-tracker.md`](docs/issues/2026-11-27-issue-tracker.md) 与历史归档。
-8. **TODO（用户 2026-12-23 提出；代码已写，未上机，见 `0-chipname-20261223`）：系统识别不出硬件芯片，"系统设置"里也不能正常显示**：
+8. **TODO（用户 2026-12-23 提出；芯片、显卡已上机通过，内存仍显示 11.37 GB，见 `0-chipname-20261223`）：系统识别不出硬件芯片，"系统设置"里也不能正常显示**：
    - **现状（`flickdiag1` 实机只读读取）**：`system_profiler SPHardwareDataType` 为 `Chip: Unknown`、`Model Name: MacBook Pro`、`Model Identifier: Mac17,11`、`Memory: 11.37 GB`；`SPDisplaysDataType` 没有读到显卡信息（`Chipset`、`Cores`、`Metal` 都为空）。
      - `machdep.cpu.brand_string = ARM processor`，`hw.cpufamily = 0`，`hw.cpusubfamily = 0`；`hw.ncpu = 8`（性能 5 + 能效 3）。
      - 设备树：`compatible = K114cAP, xiaomi,sheng, qcom,sm8550`，`product-name = MacBook Pro (14-inch PROLED XDR Display)`。
