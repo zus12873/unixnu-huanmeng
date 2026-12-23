@@ -2,7 +2,7 @@
 
 更新于：2026-12-23
 
-### 0-upsync1-20261223. 同步上游（2026-12-23）并出新镜像，已打包（`Not run on hardware`）；PR 收尾
+### 0-upsync1-20261223. 同步上游（2026-12-23）并出新镜像，已装机、基本功能正常，外接项待测；PR 收尾
 
 - **PR（用户 2026-12-23 同意）**：
   - 新开 `UniXNU/QcomDwc3#6`（`ab4761c`，4 通道 DP 之后重启 USB3 PHY）。`tests/check_phy_mode.py` 167 项通过，换成上游 `61dec8a` 则在"4 通道 → USB3"处失败；内核参数加 `-Werror` 编译通过；门禁 0。实机结果来自旧基线上的同一修复，移植后的分支没有上过机（PR 里已写明）。
@@ -26,6 +26,11 @@
 - **检查**：WSL 全套通过（hygiene、porting-record、core、GopFramebuffer、uefi、UniXNU-sheng、NativeMetal Rust、工具链）；本机音频生命周期 26635、电池 16762、DPU9、触摸、DP 管线 93、日志格式 164 均通过。
 - **构建**：`build-12g-release.sh upsync1`，`BUILD_EXIT=0`，启动参数 995 B（上限 1000，已经很紧）。
 - **更新包**：`/Volumes/12873/sharkywoa_work/macos-27-stage-upsync1-12g-20261223/`，32 个文件校验通过；sealed `kernel.macho` `4ad25da34f159338…`，`boot-12gb.img` `2942f3bf80b931f9…`。退回用 `kbfix1` 包。
+- **首次开机（`On hardware`，2026-12-22 18:25 平板时间，读到开机后 4 min）**：
+  - 正常：触摸 `st=4 err=0`；内屏 6259 次翻页全部完成；键盘盖认证成功；T7 直插 5 Gbps，内核日志里没有传输错误、读写错误或超时；Spotlight 仍开启；启动参数 986 B 未变，`hw.unixnu_dpu_ubwc_scanout=2`；没有 panic。
+  - 与旧镜像相同，不算新问题：CPU 90–97 °C（`mds` 建索引，旧镜像峰值 96.7 °C）；`CacheDeleteExtension`、`spotlightknowledged.updater` 开机崩溃报告；UFS `timeouts` 计数（旧镜像 36，这次 22）。
+  - 索引结束后温度是否回落还没看到。坞、HDMI、4K 压缩扫描、快速插拔、睡眠、充电、声音都还没测，日志里没有这些事件。
+  - 查内核日志时进程名是 `kernel.development`，过滤要写 `process BEGINSWITH "kernel"`，写 `== "kernel"` 会得到假的 0 条。
 - **合并与发布（2026-12-23 查）**：`zus12873` 对 `UniXNU/*` 只有读权限，不能合并 PR，也不能在上游发 release。`QcomDwc3#6`、`UniXNU-sheng#285` 均为 `MERGEABLE/CLEAN`，等维护者合并。
   - 上游的 release 是"源码 tag + 说明"，不附镜像；`v1.0.0` = `57c1065`，正是本次同步的基线，不含上面两个修复。
   - 本机镜像不能公开发布：含杜比等厂商文件、苹果系统文件和绑定本机的根卷策略。
