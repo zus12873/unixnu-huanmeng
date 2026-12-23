@@ -16,7 +16,8 @@ DEPS=${DEPS:-$BUILD/fulltest-deps-20261221}
 DATA_SEED=${DATA_SEED:-$BUILD/unixnu-out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.daily-39f9ad3f.dbr}
 STOCK_AUDIO=${STOCK_AUDIO:-$BUILD/stock-audio-sheng/manifest-switch.json}
 COREFP=$ROOT/UniXNU/.cache/corefp
-KERNEL_ARGS=${KERNEL_ARGS:-dp=3 gpu-acd=1 gpu-ifpc=1}
+# aks-keybag=0: with 1 the keychain wraps new items in a format that images before 2026-12-22 cannot read, so there is no way back.
+KERNEL_ARGS=${KERNEL_ARGS:-dp=3 gpu-acd=1 gpu-ifpc=1 aks-keybag=0}
 
 # A missing input would build an image without that feature, so stop instead.
 mount | grep -q " on $BUILD " || { print -u2 "not mounted: $BUILD (hdiutil attach /Volumes/12873/UniXNU-build.sparsebundle)"; exit 1; }
