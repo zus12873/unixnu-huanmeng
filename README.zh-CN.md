@@ -30,6 +30,8 @@
 
 **🎉 最新进展（2026-12-19，`cd88dp6-16k`）：** 原生 **16 KiB CPU / 4 KiB GPU 混合页表**、**原生 USB-C DisplayPort Alt-Mode 外接显示器**（`dp=1|2|3`，1080p60/1440p144/4K、带供电 C2DP、热插拔与合盖切主屏）、**天气 App 3D 动态云层 VFX**（`NativeMetal` Metal 3 间参缓冲编码器 + FP16 FTZ 展宽 + `vmm-hide`）、**CoreImage >255 字节 HDR 拼接 DAG**、**1.16–1.23 GB/s UFS 流水读**以及《赛博朋克 2077》**`19.22 Avg FPS`**（`1024×768` FSR2 性能模式）均已实机验证。所有通用改进已拆分为 2026-12-19 上游 PR 批次（8 Ready + 5 Draft + [LLM-Docs#13](https://github.com/UniXNU/LLM-Docs/pull/13)），全 22 个 `zus12873/*` 个人 fork 均已同步至 `huanmeng/main`。
 
+> **上游状态提示（2026-12-31 外部核对，Not run on hardware）：** NativeMetal [PR #155](https://github.com/UniXNU/NativeMetal/pull/155)（作者 zus12873）已于 2026-12-29 合入上游 `main`（merge commit `2ff51c48`），修复 A740 纹理屏障与 SYSMEM fast-clear 同步；它与 [Issue #4](https://github.com/zus12873/unixnu-huanmeng/issues/4) 报告的 Chromium/Electron 花屏高度相关，但本工作区 `manifest/repos-sync.json` 仍锁定 2026-12-19 的 NativeMetal `0758560`，尚未纳入该修复，也未在本工作区 12 GiB 实机复测。由于 `sync-workspace.py --verify --check-remote` 要求锁定 commit 等于 `huanmeng/main` 的远端 SHA，升级 pin 前需先由 fork 分支推进到包含 `2ff51c48` 的提交。详见 `TODO.md` 的 GPU-01 与 `HANDOFF.md` 的 `0-upstream-status-20261231`。
+
 上游文档：[unixnu.com/zh/](https://unixnu.com/zh/)。最新实机里程碑与待办清单：[`HANDOFF.md`](HANDOFF.md)。
 
 ## 适配状态

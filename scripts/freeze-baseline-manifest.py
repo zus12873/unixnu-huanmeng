@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Phase 0 read-only baseline freeze and compatibility-tuple manifest generator.
 
-Inspects the root workspace, all six primary nested repositories, the active
-UniXNU-sheng-feat-usbc-dp worktree, and their submodules strictly read-only,
+Inspects the root workspace, all six primary nested repositories (including the
+active `UniXNU-sheng` checkout), and their submodules strictly read-only,
 runs Phase 0 static & --os macos-27 dry-run checks, self-audits the rendered
 report for leaked secrets, and writes:
 
@@ -39,7 +39,6 @@ DEFAULT_OUTPUT = (
 PRIMARY_NESTED_REPOS = [
     "UniXNU",
     "UniXNU-sheng",
-    "UniXNU-sheng-feat-usbc-dp",
     "UniXNU-sm8550-common",
     "NativeMetal",
     "uefi-sheng",
@@ -56,7 +55,7 @@ SENSITIVE_FILENAMES = {
 SENSITIVE_SUFFIXES = (".pem", ".key", "_ed25519", "_ed25519.pub", ".ipsw", ".dmg", ".aea")
 
 FIVE_COLUMN_REFS = [
-    ("Live Working Tree (active DP)", "fb566fb", "UniXNU-sheng-feat-usbc-dp HEAD (16K + USB-C DP + clamshell + sel 82)"),
+    ("Live Working Tree (active sheng)", "fb566fb", "UniXNU-sheng HEAD (16K + USB-C DP + clamshell + sel 82)"),
     ("Official Registry Pin (audit)", "1f843ea", "Upstream PR #207 (UniXNU-sheng registry pin at 2026-12-19 audit)"),
     ("Upstream PR #183 Merge Point", "d2e65cc1", "Upstream merge of our PR #183 (2026-12-16)"),
     ("Upstream Post-Merge Head (audit)", "6631a6b9", "Upstream PR #214 (+7 commits past 1f843ea; current upstream devices.toml pin)"),
@@ -440,7 +439,7 @@ def inspect_root_ignored_top_dirs() -> list[str]:
 
 def inspect_five_column_matrix() -> dict:
     sheng_repo = ROOT / "UniXNU-sheng"
-    live_sha_rc, live_sha_out, _ = git_text(ROOT / "UniXNU-sheng-feat-usbc-dp", "rev-parse", "HEAD")
+    live_sha_rc, live_sha_out, _ = git_text(ROOT / "UniXNU-sheng", "rev-parse", "HEAD")
     live_sha = live_sha_out.strip() if live_sha_rc == 0 else "fb566fb"
 
     columns = []
@@ -535,7 +534,6 @@ def inspect_cross_repo_refs() -> list[dict]:
         ("UniXNU", ROOT / "UniXNU", "refs/remotes/origin/main", "refs/remotes/upstream/main"),
         ("UniXNU/drivers/Adreno740", ROOT / "UniXNU/drivers/Adreno740", "refs/remotes/fork/main", "refs/remotes/origin/main"),
         ("UniXNU-sheng", ROOT / "UniXNU-sheng", "refs/remotes/origin/main", "refs/remotes/upstream/main"),
-        ("UniXNU-sheng-feat-usbc-dp", ROOT / "UniXNU-sheng-feat-usbc-dp", "refs/remotes/origin/main", "refs/remotes/upstream/main"),
         ("UniXNU-sm8550-common", ROOT / "UniXNU-sm8550-common", "refs/remotes/origin/main", "refs/remotes/upstream/main"),
         ("NativeMetal", ROOT / "NativeMetal", "refs/remotes/origin/main", "refs/remotes/upstream/main"),
         ("uefi-sheng", ROOT / "uefi-sheng", "refs/remotes/origin/sheng", "refs/remotes/upstream/sheng"),
@@ -837,7 +835,7 @@ def check_unixnu_macos27_dry_run() -> dict:
         cfg.write_text("[build]\n", encoding="utf-8")
         out_dir = td_path / "out"
 
-        for dev in ("UniXNU-sheng-feat-usbc-dp", "UniXNU-sheng"):
+        for dev in ("UniXNU-sheng",):
             p = run_cmd(
                 [
                     sys.executable,
@@ -905,7 +903,7 @@ def check_unixnu_macos27_dry_run() -> dict:
                 "--config",
                 str(cfg),
                 "-D",
-                str(ROOT / "UniXNU-sheng-feat-usbc-dp"),
+                str(ROOT / "UniXNU-sheng"),
                 "--local-module",
                 f"soc:sm8550={ROOT / 'UniXNU-sm8550-common'}",
                 "--out",
@@ -931,7 +929,6 @@ def check_unixnu_macos27_dry_run() -> dict:
 
     # Strictly read-only host static script checks (zero repo writes)
     for script_rel in (
-        "UniXNU-sheng-feat-usbc-dp/scripts/check-log-formats.py",
         "UniXNU-sheng/scripts/check-log-formats.py",
     ):
         sp = ROOT / script_rel
@@ -945,7 +942,7 @@ def check_unixnu_macos27_dry_run() -> dict:
                 }
             )
 
-    dp_res = results["devices"].get("UniXNU-sheng-feat-usbc-dp", {})
+    dp_res = results["devices"].get("UniXNU-sheng", {})
     main_res = results["devices"].get("UniXNU-sheng", {})
     c27 = results["issue180_contrast"]
     results["pass"] = (
@@ -1073,7 +1070,7 @@ def render_manifest(
     lines: list[str] = []
     add = lines.append
 
-    dp_dry = dry_run["devices"].get("UniXNU-sheng-feat-usbc-dp", {})
+    dp_dry = dry_run["devices"].get("UniXNU-sheng", {})
     nested_map = {r["label"]: r for r in nested_reports}
     sm_lookup: dict[str, dict] = {}
     for parent, sms in submodules_by_repo.items():
@@ -1127,14 +1124,12 @@ def render_manifest(
 
     # Categorize ignored top-level dirs
     primary_set = {"UniXNU", "UniXNU-sheng", "UniXNU-sm8550-common", "uefi-sheng", "NativeMetal", "LLM-Docs"}
-    active_feat_set = {"UniXNU-sheng-feat-usbc-dp"}
-    other_wt = [d for d in ignored_dirs if d not in primary_set and d not in active_feat_set and ("-pr-" in d or "-feat-" in d or "-build-" in d or "-m2v-" in d or "-wip-" in d)]
-    other_local = [d for d in ignored_dirs if d not in primary_set and d not in active_feat_set and d not in other_wt]
+    other_wt = [d for d in ignored_dirs if d not in primary_set and ("-pr-" in d or "-feat-" in d or "-build-" in d or "-m2v-" in d or "-wip-" in d)]
+    other_local = [d for d in ignored_dirs if d not in primary_set and d not in other_wt]
 
     add("### 1.3 Ignored Top-Level Directories in `.`")
     add("")
     add(f"- **6 Primary Nested Checkouts ({len([d for d in ignored_dirs if d in primary_set])})**: " + ", ".join(f"`{d}/`" for d in ignored_dirs if d in primary_set))
-    add(f"- **Active Feature Worktree ({len([d for d in ignored_dirs if d in active_feat_set])})**: " + ", ".join(f"`{d}/`" for d in ignored_dirs if d in active_feat_set))
     add(f"- **Other Ignored Feature / PR Worktrees ({len(other_wt)})**: " + (", ".join(f"`{d}/`" for d in other_wt) if other_wt else "_None_"))
     add(f"- **Local / Tooling / Build-Cache Ignored Dirs ({len(other_local)})** _(names only; private dirs not inspected)_: " + (", ".join(f"`{d}/`" for d in other_local) if other_local else "_None_"))
     add("")
@@ -1144,7 +1139,7 @@ def render_manifest(
     # Section 2: Nested Repos & Submodules
     add("## 2. Nested Repositories & Submodules Inventory (Read-Only)")
     add("")
-    add("### 2.1 Top-Level Nested Repositories (6 Primary + `UniXNU-sheng-feat-usbc-dp`)")
+    add("### 2.1 Top-Level Nested Repositories (6 Primary)")
     add("")
     add("| Repository | Exact HEAD SHA | Branch / State | Sanitized Remotes | Tracked Diff SHA-256 | Untracked (Count / Digest) | Direct Submodules |")
     add("|---|---|---|---|---|---|---:|")
@@ -1161,7 +1156,7 @@ def render_manifest(
 
     add("### 2.2 Submodules by Superproject")
     add("")
-    for parent in ("UniXNU", "UniXNU-sheng", "UniXNU-sheng-feat-usbc-dp", "uefi-sheng"):
+    for parent in ("UniXNU", "UniXNU-sheng", "uefi-sheng"):
         sms = submodules_by_repo.get(parent, [])
         add(f"#### `{parent}` Direct Submodules ({len(sms)})")
         add("")
@@ -1324,15 +1319,14 @@ def render_manifest(
     add("| Tuple Component | Frozen Value |")
     add("|---|---|")
     add(f"| **Root Workspace SHA / Branch** | `{root_info['head']['sha']}` (`{root_info['head']['branch']}`) |")
-    add(f"| **Active Device SHA (`UniXNU-sheng-feat-usbc-dp`)** | `{nested_map['UniXNU-sheng-feat-usbc-dp']['head']['sha']}` (`{nested_map['UniXNU-sheng-feat-usbc-dp']['head']['branch']}`) |")
-    add(f"| **Main Device SHA (`UniXNU-sheng`)** | `{nested_map['UniXNU-sheng']['head']['sha']}` (`{nested_map['UniXNU-sheng']['head']['branch']}`) |")
+    add(f"| **Active Device SHA (`UniXNU-sheng`)** | `{nested_map['UniXNU-sheng']['head']['sha']}` (`{nested_map['UniXNU-sheng']['head']['branch']}`) |")
     add(f"| **`UniXNU` Core SHA** | `{nested_map['UniXNU']['head']['sha']}` (`{nested_map['UniXNU']['head']['branch']}`) |")
     add(f"| **`UniXNU-sm8550-common` SHA** | `{nested_map['UniXNU-sm8550-common']['head']['sha']}` (`{nested_map['UniXNU-sm8550-common']['head']['branch']}`) |")
     add(f"| **`Adreno740` SHA** | `{sm_lookup['UniXNU/drivers/Adreno740']['head']['sha']}` (`{sm_lookup['UniXNU/drivers/Adreno740']['head']['branch']}`) |")
     add(f"| **`ArmSmmu4K` SHA (paired with `Adreno740`)** | `{sm_lookup['UniXNU/kits/ArmSmmu4K']['head']['sha']}` (`{sm_lookup['UniXNU/kits/ArmSmmu4K']['head']['branch']}`) |")
     add(f"| **`GopFramebuffer` / `ArmCpu` / `AppleKeyStoreState`** | `{sm_lookup['UniXNU/drivers/GopFramebuffer']['head']['sha'][:12]}` / `{sm_lookup['UniXNU/drivers/ArmCpu']['head']['sha'][:12]}` / `{sm_lookup['UniXNU/drivers/AppleKeyStoreState']['head']['sha'][:12]}` |")
     add(f"| **`DarwinBoot` / `XnuPrelink` / `SoftwareAES`** | `{sm_lookup['UniXNU/drivers/DarwinBoot']['head']['sha'][:12]}` / `{sm_lookup['UniXNU/kits/XnuPrelink']['head']['sha'][:12]}` / `{sm_lookup['UniXNU/drivers/SoftwareAES']['head']['sha'][:12]}` |")
-    add(f"| **Device Drivers (`Ath12kWifi` / `QcomDwc3` / `ShengUfs`)** | `{sm_lookup['UniXNU-sheng-feat-usbc-dp/drivers/Ath12kWifi']['head']['sha'][:12]}` / `{sm_lookup['UniXNU-sheng-feat-usbc-dp/drivers/QcomDwc3']['head']['sha'][:12]}` / `{sm_lookup['UniXNU-sheng-feat-usbc-dp/drivers/ShengUfs']['head']['sha'][:12]}` |")
+    add(f"| **Device Drivers (`Ath12kWifi` / `QcomDwc3` / `ShengUfs`)** | `{sm_lookup['UniXNU-sheng/drivers/Ath12kWifi']['head']['sha'][:12]}` / `{sm_lookup['UniXNU-sheng/drivers/QcomDwc3']['head']['sha'][:12]}` / `{sm_lookup['UniXNU-sheng/drivers/ShengUfs']['head']['sha'][:12]}` |")
     add(f"| **`NativeMetal` SHA** | `{nested_map['NativeMetal']['head']['sha']}` (`{nested_map['NativeMetal']['head']['branch']}`) |")
     add(f"| **`uefi-sheng` SHA** | `{nested_map['uefi-sheng']['head']['sha']}` (`{nested_map['uefi-sheng']['head']['branch']}`) |")
     add(f"| **`LLM-Docs` SHA** | `{nested_map['LLM-Docs']['head']['sha']}` (`{nested_map['LLM-Docs']['head']['branch']}`) |")
@@ -1391,7 +1385,11 @@ def render_manifest(
     b_pass = gpu_restart_dp["pass"] and gpu_restart_main["pass"]
     add(f"### 5.2 Check (b): `GpuPowerProbe.cpp` `gpuRestart()` 0 References to `gGpuHfiReady` — **{'PASS' if b_pass else 'FAIL'}**")
     add("")
+    seen_gpu_files: set[str] = set()
     for res in (gpu_restart_dp, gpu_restart_main):
+        if res["file"] in seen_gpu_files:
+            continue
+        seen_gpu_files.add(res["file"])
         s_ln, e_ln = res["gpu_restart_span"]
         add(f"- **`{res['file']}`**: **{'PASS' if res['pass'] else 'FAIL'}**")
         add(f"  - `gpuRestart()` span: lines `{s_ln}..{e_ln}`")
@@ -1407,17 +1405,16 @@ def render_manifest(
     add("")
     add("| Check | Target | Exit Code | Resolved OS Profile | Defconfig | GPU Backend | Page Size | Patches (Missing) | Modules | Temp Out Written |")
     add("|---|---|---:|---|---|---|---:|---|---:|---|")
-    for dev in ("UniXNU-sheng-feat-usbc-dp", "UniXNU-sheng"):
+    for dev in ("UniXNU-sheng",):
         d = dry_run["devices"][dev]
         add(
             f"| `unixnu status --os macos-27 --json` | `{dev}` | `{d['returncode']}` | `{d.get('os_profile')}` | `{d.get('configuration')}` | `{d.get('gpu_backend')}` | `{d.get('page_size')}` | `{d.get('patch_count')} ({d.get('missing_patches')})` | `{d.get('module_count')}` | `{d.get('out_dir_created')}` |"
         )
     c27 = dry_run["issue180_contrast"]
     add(
-        f"| `unixnu status --os 27 --json` _(Issue #180 contrast)_ | `UniXNU-sheng-feat-usbc-dp` | `{c27.get('returncode')}` | `{c27.get('os_profile')}` _(iPadOS!)_ | `{c27.get('configuration')}` | `{c27.get('gpu_backend')}` | `—` | `{c27.get('patch_count')} (—)` | `{c27.get('module_count')}` | `False` |"
+        f"| `unixnu status --os 27 --json` _(Issue #180 contrast)_ | `UniXNU-sheng` | `{c27.get('returncode')}` | `{c27.get('os_profile')}` _(iPadOS!)_ | `{c27.get('configuration')}` | `{c27.get('gpu_backend')}` | `—` | `{c27.get('patch_count')} (—)` | `{c27.get('module_count')}` | `False` |"
     )
     add("")
-    add(f"- **Ordered 188-patch series SHA-256 (`UniXNU-sheng-feat-usbc-dp`, `--os macos-27`)**: `{dp_dry.get('patch_series_sha256')}`")
     add(f"- **Ordered 188-patch series SHA-256 (`UniXNU-sheng`, `--os macos-27`)**: `{dry_run['devices']['UniXNU-sheng'].get('patch_series_sha256')}`")
     add("- **Read-Only Host Static Scripts (`PYTHONDONTWRITEBYTECODE=1`)**:")
     for hs in dry_run["host_scripts"]:
@@ -1499,18 +1496,18 @@ def main() -> int:
     cross_refs = inspect_cross_repo_refs()
     toolchain = inspect_toolchain_and_volumes()
     adreno_check = check_adreno740_pr38()
-    gpu_restart_dp = check_gpu_restart_hfi_ready("UniXNU-sheng-feat-usbc-dp/package/GpuPowerProbe.cpp")
+    gpu_restart_dp = check_gpu_restart_hfi_ready("UniXNU-sheng/package/GpuPowerProbe.cpp")
     gpu_restart_main = check_gpu_restart_hfi_ready("UniXNU-sheng/package/GpuPowerProbe.cpp")
     dry_run = check_unixnu_macos27_dry_run()
 
-    defconfig_path = ROOT / "UniXNU-sheng-feat-usbc-dp/configs/sheng_macos_defconfig"
+    defconfig_path = ROOT / "UniXNU-sheng/configs/sheng_macos_defconfig"
     defconfig_flags: dict[str, str] = {}
     for line in defconfig_path.read_text(encoding="utf-8", errors="replace").splitlines():
         m = re.match(r"^(CONFIG_[A-Z0-9_]+)=(.*)$", line.strip())
         if m:
             defconfig_flags[m.group(1)] = m.group(2)
 
-    builtin_boot_args = parse_builtin_boot_args("UniXNU-sheng-feat-usbc-dp/package/BootWatchdogPolicy.c")
+    builtin_boot_args = parse_builtin_boot_args("UniXNU-sheng/package/BootWatchdogPolicy.c")
 
     md = render_manifest(
         now_utc=now_utc,
@@ -1554,7 +1551,7 @@ def main() -> int:
         print(f"Wrote {out_path.relative_to(ROOT)} ({len(md.encode('utf-8'))} bytes)")
         print(
             f"PASS Phase 0 checks: adreno_pr38=PASS gpuRestart_hfi_refs=0(dp)/0(main) "
-            f"macos27_dry_run=PASS({dry_run['devices']['UniXNU-sheng-feat-usbc-dp'].get('patch_count')} patches) "
+            f"macos27_dry_run=PASS({dry_run['devices']['UniXNU-sheng'].get('patch_count')} patches) "
             f"secrets_audit=PASS"
         )
     return 0

@@ -1,6 +1,16 @@
 # Handoff：小米平板 6S Pro（sheng）上的 macOS 27.3
 
-更新于 2026-12-27
+更新于 2026-12-31
+
+### 0-upstream-status-20261231. 外部只读核对：NativeMetal PR #155 已合入上游，工作区清单与 fork 尚未同步（`Not run on hardware`）
+
+- **状态（2026-12-31 外部只读核对）**：
+  - NativeMetal [PR #155](https://github.com/UniXNU/NativeMetal/pull/155)（作者 zus12873）于 2026-12-29 合入上游 `main`，merge commit `2ff51c48d99817a3ae586108388e8a3af4cd219b`；修复 `cpp/pm4-a740/src/ib_writer.cpp` 的 A740 纹理屏障与 SYSMEM fast-clear 同步，并加入 `pm4_a740_test` 用例。PR 说明称 Chrome 159 在无覆盖环境变量的构建上通过慢速视觉检查，FastSync 仍保持开启；PR 描述也注明 exact PR head device run 仍为 pending。
+  - 本工作区 `manifest/repos-sync.json` 的 `synced_at` 为 2026-12-19，NativeMetal pin 为 `075856095fb2deae8e5b3e92da80a7fcae8124ed`（2026-12-18）；`zus12873/NativeMetal` 的 `huanmeng/main` 也仍在该提交。`scripts/sync-workspace.py --verify --check-remote` 以 `fork_url` + `refs/heads/<sync_branch>` 的远端 SHA 对比清单 commit；只改清单 pin 会导致 `--check-remote`/`--restore` 不一致，因此本轮**不改 pin**。升级前置条件：NativeMetal fork 的 `huanmeng/main` 先推进到包含 `2ff51c48` 的提交（并核对本地 12 GiB 定制仍保留），再更新清单并重建/实机复测。
+  - [Issue #4](https://github.com/zus12873/unixnu-huanmeng/issues/4)（RaganyHuangLong，2026-12-24）报告 Chromium/Electron 白/黑块来自 FastSync：关闭 `NATIVE_METAL_DISABLE_FAST_SYNC=1` 后三次 0/16（合计 0/48），对照 4–16/16；PR #155 修的是相邻的纹理屏障/fast clear sync 快捷路径、FastSync 仍开，两者高度相关但不等价，必须在包含 #155 的构建上按 Issue #4 方法复测 Chrome/ZCode/抖音。Issue #4 与 `UniXNU/NativeMetal#90` 当前仍 OPEN、0 评论。
+  - TODO 状态补充：`OTA-01` 核心已在 `zus12873/UniXNU-Updater@c8c9c8b`，残余加固 PR #1 OPEN；`OTA-03`、`OTA-05` 上游已修并有测试；`UFS-02` 修复 PR `UniXNU/ShengUfs#30` OPEN；以上均未在本工作区同步/勾选。`GPU-01` 已追加 Issue #4 与 PR #155 证据，仍待本工作区复测。
+  - `scripts/freeze-baseline-manifest.py` 中已删除的 `UniXNU-sheng-feat-usbc-dp` 工作树引用已改为当前 `UniXNU-sheng`，并去掉与旧工作树重复的 dry-run/清单行；`python3 -m py_compile` 与 `--help` 通过。完整生成依赖本机完整嵌套仓库与 macOS 构建环境，本轮未跑完整生成（Not run on hardware/full workspace）。
+- **下一步**：由作者确认后，先将 NativeMetal fork `huanmeng/main` 推进到包含 PR #155 的提交，再更新 `manifest/repos-sync.json`、README/本文件/TODO 的 GPU-01 状态，并在 12 GiB/16 GB 设备复测 Issue #4；未实机验证前不宣称 #4/#90 已修复。
 
 ### 0-sync005-built-20261227. P1–P5 全 4 仓与上游 PR（`#325`/`#291`/`Gop#21`）全部通过双向交叉审查并完成 `0.0.5-private-full` 构建、审计与签名打包（`Not run on hardware`）
 
